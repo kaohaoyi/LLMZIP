@@ -42,6 +42,18 @@ fn is_dos_device(name: &str) -> bool {
     DOS_DEVICE_NAMES.contains(&stem.as_str())
 }
 
+fn has_windows_prefix(raw: &str) -> bool {
+    raw.starts_with('/')
+        || raw.starts_with('\\')
+        || raw.starts_with("\\\\")
+        || raw.starts_with("//")
+        || (raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
+}
+
+fn has_windows_parent_dir(raw: &str) -> bool {
+    raw.split(['/', '\\']).any(|part| part == "..")
+}
+
 /// 驗證輸出檔案路徑的安全性，防止路徑穿越、Windows 盤符逃逸、UNC 攻擊、DOS 裝置與非法副檔名
 pub fn validate_target_path(path: &Path) -> Result<PathBuf, SecurityError> {
     if path.as_os_str().is_empty() {
@@ -49,6 +61,11 @@ pub fn validate_target_path(path: &Path) -> Result<PathBuf, SecurityError> {
     }
 
     if path.as_os_str().to_string_lossy().contains('\0') {
+        return Err(SecurityError::PathTraversalDetected);
+    }
+
+    let raw = path.as_os_str().to_string_lossy();
+    if has_windows_prefix(&raw) || has_windows_parent_dir(&raw) {
         return Err(SecurityError::PathTraversalDetected);
     }
 
@@ -112,6 +129,11 @@ pub fn validate_source_path(path: &Path) -> Result<PathBuf, SecurityError> {
     }
 
     if path.as_os_str().to_string_lossy().contains('\0') {
+        return Err(SecurityError::PathTraversalDetected);
+    }
+
+    let raw = path.as_os_str().to_string_lossy();
+    if has_windows_prefix(&raw) || has_windows_parent_dir(&raw) {
         return Err(SecurityError::PathTraversalDetected);
     }
 
