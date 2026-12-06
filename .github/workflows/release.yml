@@ -153,13 +153,13 @@ jobs:
           Set-Content -Path $sumFile -Value $lines -Encoding ascii
 
       - name: Sign SHA256SUMS (optional GPG)
-        if: ${{ secrets.GPG_PRIVATE_KEY != '' }}
         shell: pwsh
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
         run: |
+          if (-not $env:GPG_PRIVATE_KEY) { Write-Host 'GPG_PRIVATE_KEY not set; skipping signing.'; exit 0 }
           $home = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'llmzip-gnupg' } else { Join-Path $env:TEMP 'llmzip-gnupg' }
           New-Item -ItemType Directory -Force $home | Out-Null
           Set-Content -Path (Join-Path $home 'key.asc') -Value $env:GPG_PRIVATE_KEY -NoNewline
