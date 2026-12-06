@@ -1,7 +1,7 @@
 """LLMZIP Python SDK: Streaming LLM Quantizer for disk-constrained environments."""
 
 from .llmzip_py import (
-    PyProgressEvent,
+    ProgressEvent,
     dequantize,
     inspect,
     pull,
@@ -11,7 +11,10 @@ from .llmzip_py import (
     version,
 )
 
+PyProgressEvent = ProgressEvent
+
 __all__ = [
+    "ProgressEvent",
     "PyProgressEvent",
     "dequantize",
     "inspect",

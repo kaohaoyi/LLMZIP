@@ -11,8 +11,8 @@ serde_json.workspace = true
 rayon.workspace = true
 bytes = "1.5"
 futures = "0.3"
-safetensors = "0.4"
-object_store = { version = "0.10", default-features = false, features = ["aws", "http"] }
+safetensors = "0.8"
+object_store = { version = "0.14", default-features = false, features = ["aws", "http"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 tokio = { version = "1.38", features = ["rt-multi-thread", "net", "io-util", "sync", "macros", "time"] }
 thiserror = "1.0"

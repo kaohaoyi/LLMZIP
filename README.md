@@ -1,3 +1,5 @@
+> **0.3.0 CE launch note:** v0.4.0 cluster/P2P swarm, Strata MoE, and v0.5.0 VRAM streaming are NOT enabled; Python FFI multi-shard limits apply to the Python/FFI entry points, not CLI. See English README for details.
+
 # LLMZIP (Community Edition)
 
 > **Stream & Quantize Large Language Models with Zero Temp Files.**  
@@ -5,8 +7,8 @@
 
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
-[![Version](https://img.shields.io/badge/version-0.2.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
+[![Tests](https://img.shields.io/badge/tests-74%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
@@ -167,7 +169,7 @@ Streaming speed depends on balancing CPU SIMD execution with network stream arri
 | **`fast`** | Fiber / Gigabit / Local (>500 Mbps) | **1 MiB** | Batched (16 tensors) | Max throughput; minimizes sync pauses |
 | **`standard`** | Home Broadband (100–300 Mbps) | **256 KiB** | Balanced (4 tensors) | Default balanced mode |
 | **`slow`** | Mobile / Edge / Flaky (<50 Mbps) | **64 KiB** | Immediate (Every tensor) | Maximizes resume safety; throttles CPU |
-| **`auto`** | Dynamic detection | Auto-tuned | Auto-tuned | Automatically selects optimal profile |
+| **`auto`** | Dynamic detection | Same as `fast` | Same as `fast` | **Alias for `fast` in 0.3.0 CE; not bandwidth auto-tuned** |
 
 ---
 
@@ -258,11 +260,11 @@ llmzip pull --target lm-studio meta-llama/Llama-3.1-8B-Instruct
 llmzip pull --target jan mistralai/Mistral-7B-Instruct-v0.3
 ```
 
-### 3. Transparent Ollama Proxy Server (`llmzip serve`)
-Intercept Ollama `/api/pull` requests to stream-quantize on the fly while forwarding all other requests to native Ollama:
+### 3. Ollama `/api/pull` Proxy Server (`llmzip serve`)
+Intercept Ollama `/api/pull` requests to stream-quantize on the fly. 0.3.0 CE does **not** forward arbitrary requests to native Ollama; run Ollama separately for inference.
 
 ```bash
-llmzip serve --ollama-proxy --port 11435 --upstream-port 11434
+llmzip serve --ollama-proxy --port 11435
 ```
 
 ### 4. llama.cpp Named Pipe Streaming Output
@@ -278,13 +280,10 @@ llama-cli -m \\.\pipe\llmzip_model -p "Hello world"  # Windows
 llama-cli -m /tmp/llmzip_model -p "Hello world"       # Linux / macOS
 ```
 
-### 5. DeepSeek MLA & Strata MoE Tiered Offloading
-Native integration with frontier MoE inference frameworks:
+### 5. DeepSeek MLA & SGLang Export
+Export SGLang-compatible DeepSeek MLA configuration and weights. **Strata MoE tiered offloading is not implemented in 0.3.0 CE.**
 
 ```bash
-# Partition 256 routed experts for Strata NVMe/RAM tiered offload engine
-llmzip pull --target strata deepseek-ai/DeepSeek-V3
-
 # Export SGLang-compatible DeepSeek MLA configuration and weights
 llmzip pull --target sglang deepseek-ai/DeepSeek-V3
 ```
@@ -299,39 +298,14 @@ llmzip.pull("Qwen/Qwen2.5-7B", target="ollama", preset="q4_k_m", concurrency=8)
 
 ---
 
-## Open Cluster & Decentralized P2P Swarm (v0.4.0)
+## Open Cluster & Decentralized P2P Swarm (Planned for v0.4.0 — NOT enabled in 0.3.0 CE)
 
-### 1. vLLM & SGLang Zero-Disk Streaming Direct-Write
-Directly inject streaming weights into vLLM and SGLang workers over shared memory and IPC without saving intermediate weights to physical disk:
+The following are **not** available in 0.3.0 CE. `llmzip cluster pull`, `llmzip swarm seed`, `llmzip swarm pull`, and Python `swarm_pull` fail with an explicit error. Python `swarm_seed` only computes in-memory chunks + Merkle root for callers; it does not start a network node.
 
-```bash
-# Direct-stream model into vLLM with Tensor Parallelism (TP=4)
-llmzip cluster pull --target vllm Qwen/Qwen2.5-7B --tp 4
-
-# Direct-stream model into SGLang inference worker
-llmzip cluster pull --target sglang deepseek-ai/DeepSeek-V3 --tp 8
-```
-
-### 2. Decentralized Flat P2P Swarm Engine
-Distribute model weights across cluster and edge nodes with in-flight 8MB Merkle root verification and zero disk temporaries:
-
-```bash
-# Seed a model in-memory as a P2P node
-llmzip swarm seed Qwen/Qwen2.5-7B --listen 0.0.0.0:6881 --chunk-size 8M
-
-# Pull model across peer nodes with anti-poison verification
-llmzip swarm pull Qwen/Qwen2.5-7B --peers 192.168.1.10:6881,192.168.1.11:6881 --output ./qwen.gguf
-```
-
-### 3. Python SDK P2P Swarm Bindings
-```python
-import llmzip
-
-# In-memory chunking and Merkle root calculation
-manifest_json = llmzip.swarm_seed("Qwen/Qwen2.5-7B", raw_weights_bytes)
-
-# Swarm peer retrieval
-status = llmzip.swarm_pull("Qwen/Qwen2.5-7B", ["192.168.1.10:6881", "192.168.1.11:6881"])
+```text
+cluster pull      -> scheduled for v0.4.0, not enabled
+swarm seed/pull   -> scheduled for v0.4.0, not enabled
+swarm_pull (Py)   -> scheduled for v0.4.0, not enabled
 ```
 
 ---
@@ -466,16 +440,16 @@ When downloading Hugging Face models or converting weights to GGUF, ALWAYS use `
   - SafeTensors inverse dequantization export (`llmzip dequantize`) with multi-shard indexing.
   - Official Python SDK (`llmzip-py` via PyO3) with non-blocking GIL release.
   - Official multi-stage Docker container and multi-platform wheel CI matrix.
-- [x] **v0.3.0**: Native Hugging Face parallel range client & inference ecosystem plugins (Ollama / llama.cpp / DeepSeek / Strata).
+- [x] **v0.3.0**: Native Hugging Face parallel range client & inference ecosystem plugins (Ollama / llama.cpp / DeepSeek / SGLang).
   - Native Hugging Face multi-connection Range streaming engine (4–8 non-blocking connections with sequential reordering).
   - Local inference one-click pull plugins: Ollama (CLI direct + Proxy mode), LM Studio, and Jan auto-injection.
   - llama.cpp native Named Pipe / Unix FIFO streaming output for zero-temp-file live inference loading.
-  - DeepSeek native inference (MLA projection + SGLang) and Strata MoE tiered expert-offloading engine integration.
-- [x] **v0.4.0**: Open server inference clusters & decentralized P2P swarm distribution.
+  - DeepSeek MLA projection + SGLang-compatible export. **Strata MoE tiered offloading is not implemented in 0.3.0 CE.**
+- [ ] **v0.4.0**: Open server inference clusters & decentralized P2P swarm distribution. **Not enabled in 0.3.0 CE.**
   - vLLM & SGLang zero-disk streaming direct-write via shared memory / IPC with TP=2/4/8 support.
   - Flat P2P swarm distribution protocol with Tokio TCP binary framing and 8MB Merkle root poison defense.
   - Core synchronization with Enterprise Edition (EE) while maintaining 100% AGPL-3.0 boundary.
-- [ ] **v0.5.0**: Extreme Edge dynamic In-VRAM streaming execution (8GB VRAM running 100B+ models).
+- [ ] **v0.5.0**: Extreme Edge dynamic In-VRAM streaming execution. **Not enabled; experimental `vram` API skeleton + MockVramBackend only.**
   - Asynchronous dual-buffered Ping-Pong VRAM pipelining (Layer-by-layer forward execution).
   - Dynamic MoE Top-2 active expert cache replacement and RAII VRAM drop guard.
 

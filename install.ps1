@@ -9,7 +9,7 @@ if (!(Test-Path $InstallDir)) {
 }
 
 # Architecture detection
-$Tag = if ($env:LLMZIP_VERSION) { $env:LLMZIP_VERSION } else { "v0.2.0" }
+$Tag = if ($env:LLMZIP_VERSION) { $env:LLMZIP_VERSION } else { "v0.3.0" }
 $Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLower()
 if ($Arch -eq "arm64" -or $env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
     $TargetArch = "arm64"

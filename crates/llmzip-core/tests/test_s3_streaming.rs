@@ -3,7 +3,7 @@ use futures::executor::block_on;
 use llmzip_core::cloud::s3_streamer::{S3MultipartStreamer, MIN_S3_PART_SIZE};
 use object_store::memory::InMemory;
 use object_store::path::Path as StorePath;
-use object_store::ObjectStore;
+use object_store::ObjectStoreExt;
 use std::sync::Arc;
 
 #[test]

@@ -245,7 +245,8 @@ fn discover_shards_from_index(
 ) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
     let parent = index_path.parent().unwrap_or(Path::new("."));
     let content = fs::read_to_string(index_path)?;
-    let val: Value = serde_json::from_str(&content)?;
+    let clean_content = content.trim_start_matches('\u{feff}');
+    let val: Value = serde_json::from_str(clean_content)?;
     let weight_map = val
         .get("weight_map")
         .and_then(|m| m.as_object())
@@ -265,6 +266,7 @@ fn discover_shards_from_index(
 
     let mut shards = Vec::new();
     for name in shard_names {
+        llmzip_core::preflight::validate_shard_filename(&name)?;
         let shard_path = parent.join(&name);
         if !shard_path.exists() {
             return Err(format!(
@@ -679,9 +681,42 @@ fn cmd_quantize_pipe(
     preset: QuantPreset,
     concurrency: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    struct PipeTempGuard(PathBuf);
+    impl Drop for PipeTempGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
     let parsed_path = parse_pipe_uri(pipe_uri);
     println!("[1/3] Creating Named Pipe / FIFO at '{}'...", parsed_path);
     let mut pipe = LlmZipPipe::create(pipe_uri)?;
+
+    let mut temp_file = std::env::temp_dir();
+    temp_file.push(format!("llmzip_pipe_{}.gguf", std::process::id()));
+    let _temp_guard = PipeTempGuard(temp_file.clone());
+
+    // Execute quantization outside the pipe runtime to avoid nested Tokio runtime panics
+    if let Some(repo) = hf_repo {
+        cmd_quantize_hf(
+            repo,
+            &temp_file,
+            preset,
+            concurrency,
+            8 * 1024 * 1024,
+            None,
+            None,
+        )?;
+    } else if let Some(local_in) = input_path {
+        cmd_quantize(
+            local_in,
+            &temp_file,
+            preset,
+            false,
+            "llama",
+            LineProfile::Auto,
+        )?;
+    }
 
     println!(
         "[2/3] Waiting for inference client to connect (e.g. 'llama-cli -m {}')...",
@@ -694,43 +729,34 @@ fn cmd_quantize_pipe(
 
     rt.block_on(async {
         pipe.wait_for_reader().await?;
-        println!("[Reader Connected] Streaming quantized weights directly into pipe...");
-
-        let mut temp_file = std::env::temp_dir();
-        temp_file.push(format!("llmzip_pipe_{}.gguf", std::process::id()));
-
-        if let Some(repo) = hf_repo {
-            cmd_quantize_hf(
-                repo,
-                &temp_file,
-                preset,
-                concurrency,
-                8 * 1024 * 1024,
-                None,
-                None,
-            )?;
-        } else if let Some(local_in) = input_path {
-            cmd_quantize(
-                local_in,
-                &temp_file,
-                preset,
-                false,
-                "llama",
-                LineProfile::Auto,
-            )?;
-        }
+        println!(
+            "[Reader Connected] Streaming verified weights directly into pipe in 64 KiB chunks..."
+        );
 
         if temp_file.exists() {
-            let data = fs::read(&temp_file)?;
-            pipe.write_all(&data).await?;
+            let mut f = fs::File::open(&temp_file)?;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = std::io::Read::read(&mut f, &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                pipe.write_all(&buf[..n]).await?;
+            }
             pipe.flush().await?;
-            let _ = fs::remove_file(&temp_file);
         }
         println!("[3/3] Pipe streaming completed with zero persistent disk usage.");
         Ok::<(), Box<dyn std::error::Error>>(())
     })?;
 
     Ok(())
+}
+
+fn resolve_hf_token() -> Option<String> {
+    std::env::var("HF_TOKEN")
+        .or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN"))
+        .ok()
+        .filter(|t| !t.trim().is_empty())
 }
 
 fn cmd_quantize_hf(
@@ -742,11 +768,17 @@ fn cmd_quantize_hf(
     revision: Option<String>,
     expected_sha: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if concurrency == 0 || concurrency > 32 {
+        return Err("concurrency must be between 1 and 32".into());
+    }
+    if chunk_size == 0 {
+        return Err("chunk_size must be greater than 0".into());
+    }
     println!("[1/3] Connecting to Hugging Face Hub for '{}'...", repo_id);
     let config = HfStreamerConfig {
         repo_id: repo_id.to_string(),
         revision,
-        auth_token: None,
+        auth_token: resolve_hf_token(),
         concurrency,
         chunk_size,
         preset,
@@ -851,8 +883,16 @@ fn cmd_pull(
             } else {
                 ("library", parts[0])
             };
+            let preset_label = match preset {
+                QuantPreset::GgufQ4KM => "q4_k_m",
+                QuantPreset::GgufQ8_0 => "q8_0",
+                QuantPreset::AwqW4G128 => "awq",
+                QuantPreset::Nvfp4 => "nvfp4",
+                QuantPreset::Mxfp4 => "mxfp4",
+                QuantPreset::Fp8E4M3 => "fp8",
+            };
             let plugin = LmStudioPlugin::new();
-            let out_file = plugin.resolve_model_path(publisher, model, "q4_k_m")?;
+            let out_file = plugin.resolve_model_path(publisher, model, preset_label)?;
 
             cmd_quantize_hf(
                 repo_id,
@@ -869,9 +909,16 @@ fn cmd_pull(
             Ok(())
         }
         "jan" => {
+            struct TempCleanup(PathBuf);
+            impl Drop for TempCleanup {
+                fn drop(&mut self) {
+                    let _ = fs::remove_file(&self.0);
+                }
+            }
             let model_id = repo_id.replace('/', "-");
             let mut temp_out = std::env::temp_dir();
             temp_out.push(format!("llmzip_jan_{}.gguf", std::process::id()));
+            let _cleanup = TempCleanup(temp_out.clone());
 
             cmd_quantize_hf(
                 repo_id,
@@ -885,35 +932,13 @@ fn cmd_pull(
 
             let plugin = JanPlugin::new();
             let (gguf_dest, json_dest) = plugin.setup_model_entry(&model_id, &temp_out)?;
-            let _ = fs::remove_file(&temp_out);
 
             println!("[Success] Model registered into Jan.ai!");
             println!("  Model:    {}", gguf_dest.display());
             println!("  Settings: {}", json_dest.display());
             Ok(())
         }
-        "strata" => {
-            let out_dir = out_dir_opt.unwrap_or_else(|| Path::new("./strata_models"));
-            fs::create_dir_all(out_dir)?;
-            let shared_weights = out_dir.join("shared_weights.safetensors");
-            cmd_quantize_hf(
-                repo_id,
-                &shared_weights,
-                preset,
-                concurrency,
-                chunk_size,
-                None,
-                None,
-            )?;
-            let plugin = llmzip_core::plugins::strata::StrataPlugin::new(out_dir.to_path_buf());
-            let dummy_expert_bytes = vec![0u8; 256 * 1024];
-            let (exp_dir, cfg_path) = plugin.partition_experts(&dummy_expert_bytes, 256, &shared_weights, None)?;
-            println!("[Success] Strata MoE deployment ready!");
-            println!("  Shared:  {}", shared_weights.display());
-            println!("  Experts: {}", exp_dir.display());
-            println!("  Config:  {}", cfg_path.display());
-            Ok(())
-        }
+        "strata" => Err("'strata' MoE tiered offloading is not implemented in 0.3.0 CE; use 'ollama', 'lm-studio', 'jan', 'deepseek', or 'sglang'.".into()),
         "deepseek" | "sglang" => {
             let out_dir = out_dir_opt.unwrap_or_else(|| Path::new("./sglang_models"));
             fs::create_dir_all(out_dir)?;
@@ -947,6 +972,9 @@ fn cmd_serve(
     concurrency: usize,
     preset: QuantPreset,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if concurrency == 0 || concurrency > 32 {
+        return Err("concurrency must be between 1 and 32".into());
+    }
     let bind_addr = format!("127.0.0.1:{}", port).parse()?;
     let config = OllamaProxyConfig {
         bind_addr,
@@ -1620,7 +1648,10 @@ fn main() {
                             eprintln!("Error: '--port' requires a port number.");
                             process::exit(1);
                         }
-                        port = args[i + 1].parse().unwrap_or(11435);
+                        port = args[i + 1].parse().unwrap_or_else(|_| {
+                            eprintln!("Error: Invalid port '{}'.", args[i + 1]);
+                            process::exit(1);
+                        });
                         i += 2;
                     }
                     "--concurrency" => {
@@ -1628,7 +1659,10 @@ fn main() {
                             eprintln!("Error: '--concurrency' requires an integer.");
                             process::exit(1);
                         }
-                        concurrency = args[i + 1].parse().unwrap_or(4);
+                        concurrency = args[i + 1].parse().unwrap_or_else(|_| {
+                            eprintln!("Error: Invalid concurrency '{}'.", args[i + 1]);
+                            process::exit(1);
+                        });
                         i += 2;
                     }
                     "--preset" => {
@@ -1720,10 +1754,12 @@ fn cmd_swarm(args: &[String]) {
                     _ => i += 1,
                 }
             }
-            println!(
-                "Starting P2P Swarm Seeder for '{}' on {} (chunk_size: {} bytes)...",
-                model_source, listen_addr, chunk_size
+            eprintln!(
+                "Error: 'llmzip swarm' (P2P swarm distribution for '{}' on {}) is scheduled for v0.4.0 and is not yet enabled in v0.3.0-CE.",
+                model_source, listen_addr
             );
+            let _ = chunk_size;
+            process::exit(1);
         }
         "pull" => {
             let model_id = args.get(1).cloned().unwrap_or_else(|| {
@@ -1757,12 +1793,13 @@ fn cmd_swarm(args: &[String]) {
                     _ => i += 1,
                 }
             }
-            println!(
-                "Pulling '{}' via P2P swarm from {} peers into {:?}",
+            eprintln!(
+                "Error: 'llmzip swarm pull' (model '{}' from {} peers into {:?}) is scheduled for v0.4.0 and is not yet enabled in v0.3.0-CE.",
                 model_id,
                 peers.len(),
                 out_path
             );
+            process::exit(1);
         }
         other => {
             eprintln!(
@@ -1815,10 +1852,17 @@ fn cmd_cluster(args: &[String]) {
             eprintln!("Error: Missing model_id for cluster pull.");
             process::exit(1);
         });
-        println!(
-            "Cluster direct-streaming model '{}' to target '{}' with TP={}...",
+        eprintln!(
+            "Error: 'llmzip cluster pull' (model '{}' -> target '{}', TP={}) is scheduled for v0.4.0 and is not yet enabled in v0.3.0-CE.",
             mid, target, tp
         );
+        process::exit(1);
+    } else {
+        eprintln!(
+            "Error: Unknown cluster subcommand '{}'. Use 'pull'.",
+            args[0]
+        );
+        process::exit(1);
     }
 }
 

@@ -29,12 +29,32 @@ impl LmStudioPlugin {
         Self { root_dir }
     }
 
+    fn validate_seg(seg: &str, field: &str) -> Result<()> {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg.contains("..")
+            || seg.contains('/')
+            || seg.contains('\\')
+            || seg.contains('\0')
+        {
+            return Err(LlmZipError::SecurityPathViolation {
+                offending_path: seg.to_string(),
+                reason: format!("Invalid {} segment", field),
+            });
+        }
+        Ok(())
+    }
+
     pub fn resolve_model_path(
         &self,
         publisher: &str,
         model_name: &str,
         preset: &str,
     ) -> Result<PathBuf> {
+        Self::validate_seg(publisher, "publisher")?;
+        Self::validate_seg(model_name, "model_name")?;
+        Self::validate_seg(preset, "preset")?;
         let dir = self.root_dir.join(publisher).join(model_name);
         fs::create_dir_all(&dir).map_err(LlmZipError::Io)?;
         let file_name = format!("{}-{}.gguf", model_name, preset);
@@ -76,6 +96,7 @@ impl JanPlugin {
         model_id: &str,
         gguf_source: &Path,
     ) -> Result<(PathBuf, PathBuf)> {
+        LmStudioPlugin::validate_seg(model_id, "model_id")?;
         let model_dir = self.root_dir.join(model_id);
         fs::create_dir_all(&model_dir).map_err(LlmZipError::Io)?;
 

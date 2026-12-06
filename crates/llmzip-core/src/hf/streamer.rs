@@ -109,6 +109,18 @@ impl HfParallelStreamer {
             }
         }
 
+        if status == reqwest::StatusCode::OK {
+            if let Some(cl) = resp.content_length() {
+                if cl > 100 * 1024 * 1024 {
+                    return Err(LlmZipError::HttpRangeViolation {
+                        shard_name: file.filename.clone(),
+                        expected_start: 0,
+                        actual_start: 0,
+                    });
+                }
+            }
+        }
+
         let initial_bytes = resp.bytes().await.map_err(|e| LlmZipError::HfError {
             repo_id: self.config.repo_id.clone(),
             reason: format!("Failed reading header response body: {}", e),
@@ -152,6 +164,18 @@ impl HfParallelStreamer {
                     file.filename, e
                 ),
             })?;
+            let rem_status = rem_resp.status();
+            if rem_status != reqwest::StatusCode::PARTIAL_CONTENT
+                && rem_status != reqwest::StatusCode::OK
+            {
+                return Err(LlmZipError::HfError {
+                    repo_id: self.config.repo_id.clone(),
+                    reason: format!(
+                        "Upstream HTTP {} fetching header continuation for {}",
+                        rem_status, file.filename
+                    ),
+                });
+            }
             let rem_bytes = rem_resp.bytes().await.map_err(|e| LlmZipError::HfError {
                 repo_id: self.config.repo_id.clone(),
                 reason: format!("Failed reading header continuation: {}", e),
@@ -210,14 +234,41 @@ impl HfParallelStreamer {
         )?;
 
         // 5. Download and quantize each shard via parallel range chunks
+        let (resume_shard, resume_offset) = engine.resume_cursor();
         for (shard_idx, file) in descriptor.files.iter().enumerate() {
+            if shard_idx < resume_shard {
+                continue;
+            }
             let shard_desc = &shards_with_headers[shard_idx].0;
-            let chunks = generate_chunks(
+            let start_offset = if shard_idx == resume_shard {
+                resume_offset
+            } else {
+                0
+            };
+            if start_offset >= shard_desc.total_file_size {
+                continue;
+            }
+
+            let chunks: Vec<_> = generate_chunks(
                 &shard_desc.shard_name,
                 &file.url,
                 shard_desc.total_file_size,
                 self.config.chunk_size,
-            );
+            )
+            .into_iter()
+            .filter(|c| c.byte_end >= start_offset)
+            .enumerate()
+            .map(|(new_idx, mut c)| {
+                c.chunk_idx = new_idx;
+                c
+            })
+            .collect();
+
+            if chunks.is_empty() {
+                continue;
+            }
+            let first_chunk_start = chunks[0].byte_start;
+            let mut current_offset = start_offset;
 
             let scheduler = Arc::new(ParallelRangeScheduler::new(
                 self.client.clone(),
@@ -226,13 +277,23 @@ impl HfParallelStreamer {
             let mut rx = scheduler.stream_ordered(chunks);
 
             while let Some(res) = rx.recv().await {
-                let (_chunk_idx, chunk_bytes) = res?;
+                let (idx, chunk_bytes) = res?;
+                let slice: &[u8] = if idx == 0 && first_chunk_start < start_offset {
+                    let skip = (start_offset - first_chunk_start) as usize;
+                    &chunk_bytes[skip..]
+                } else {
+                    &chunk_bytes
+                };
+                if slice.is_empty() {
+                    continue;
+                }
                 let http_meta = HttpResponseMeta {
                     status_code: 206,
-                    content_range_start: Some(engine.resume_cursor().1),
+                    content_range_start: Some(current_offset),
                 };
-                let chunk_len = chunk_bytes.len();
-                engine.stream_shard_slice(shard_idx, http_meta, &chunk_bytes, chunk_len, None)?;
+                let slice_len = slice.len();
+                engine.stream_shard_slice(shard_idx, http_meta, slice, slice_len, None)?;
+                current_offset += slice_len as u64;
             }
         }
 

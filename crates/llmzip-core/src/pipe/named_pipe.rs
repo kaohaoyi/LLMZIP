@@ -35,7 +35,25 @@ pub struct LlmZipPipe {
 impl LlmZipPipe {
     /// Creates a new named pipe server at the specified URI or platform path.
     pub fn create(pipe_uri: &str) -> Result<Self> {
-        let path = parse_pipe_uri(pipe_uri);
+        let clean = pipe_uri.trim();
+        if clean.is_empty() || clean.contains('\0') || clean.contains("..") {
+            return Err(LlmZipError::PipeError {
+                pipe_path: pipe_uri.to_string(),
+                reason: "Invalid or unsafe pipe URI (empty, null byte, or '..' traversal rejected)"
+                    .to_string(),
+            });
+        }
+        if let Some(name) = clean.strip_prefix("pipe://") {
+            if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('-')
+            {
+                return Err(LlmZipError::PipeError {
+                    pipe_path: pipe_uri.to_string(),
+                    reason: "Invalid pipe:// name (slashes and leading '-' are forbidden)"
+                        .to_string(),
+                });
+            }
+        }
+        let path = parse_pipe_uri(clean);
 
         #[cfg(windows)]
         {
@@ -55,12 +73,21 @@ impl LlmZipPipe {
 
         #[cfg(not(windows))]
         {
+            use std::os::unix::fs::FileTypeExt;
             let fifo_buf = PathBuf::from(&path);
-            if fifo_buf.exists() {
-                let _ = std::fs::remove_file(&fifo_buf);
+            if let Ok(meta) = std::fs::symlink_metadata(&fifo_buf) {
+                if meta.file_type().is_fifo() {
+                    let _ = std::fs::remove_file(&fifo_buf);
+                } else {
+                    return Err(LlmZipError::PipeError {
+                        pipe_path: path.clone(),
+                        reason: "Refusing to overwrite non-FIFO file at pipe path".to_string(),
+                    });
+                }
             }
-            // Create Unix FIFO using mkfifo command or C ABI
+            // Create Unix FIFO using mkfifo command with '--' option separator
             let status = std::process::Command::new("mkfifo")
+                .arg("--")
                 .arg(&path)
                 .status()
                 .map_err(|e| LlmZipError::PipeError {
@@ -137,21 +164,23 @@ impl LlmZipPipe {
         #[cfg(not(windows))]
         {
             use tokio::io::AsyncWriteExt;
-            if let Some(ref mut f) = self.file {
-                f.write_all(data).await.map_err(|e| {
-                    if e.kind() == std::io::ErrorKind::BrokenPipe {
-                        LlmZipError::PipeError {
-                            pipe_path: self.path.clone(),
-                            reason: "Client disconnected unexpectedly (Broken pipe)".to_string(),
-                        }
-                    } else {
-                        LlmZipError::PipeError {
-                            pipe_path: self.path.clone(),
-                            reason: format!("Write to FIFO failed: {}", e),
-                        }
+            let f = self.file.as_mut().ok_or_else(|| LlmZipError::PipeError {
+                pipe_path: self.path.clone(),
+                reason: "FIFO writer not initialized; call wait_for_reader() first".to_string(),
+            })?;
+            f.write_all(data).await.map_err(|e| {
+                if e.kind() == std::io::ErrorKind::BrokenPipe {
+                    LlmZipError::PipeError {
+                        pipe_path: self.path.clone(),
+                        reason: "Client disconnected unexpectedly (Broken pipe)".to_string(),
                     }
-                })?;
-            }
+                } else {
+                    LlmZipError::PipeError {
+                        pipe_path: self.path.clone(),
+                        reason: format!("Write to FIFO failed: {}", e),
+                    }
+                }
+            })?;
             Ok(())
         }
     }
@@ -173,12 +202,14 @@ impl LlmZipPipe {
         #[cfg(not(windows))]
         {
             use tokio::io::AsyncWriteExt;
-            if let Some(ref mut f) = self.file {
-                f.flush().await.map_err(|e| LlmZipError::PipeError {
-                    pipe_path: self.path.clone(),
-                    reason: format!("FIFO flush failed: {}", e),
-                })?;
-            }
+            let f = self.file.as_mut().ok_or_else(|| LlmZipError::PipeError {
+                pipe_path: self.path.clone(),
+                reason: "FIFO writer not initialized; call wait_for_reader() first".to_string(),
+            })?;
+            f.flush().await.map_err(|e| LlmZipError::PipeError {
+                pipe_path: self.path.clone(),
+                reason: format!("FIFO flush failed: {}", e),
+            })?;
             Ok(())
         }
     }

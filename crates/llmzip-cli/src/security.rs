@@ -116,11 +116,20 @@ pub fn validate_source_path(path: &Path) -> Result<PathBuf, SecurityError> {
     }
 
     for comp in path.components() {
+        if matches!(comp, Component::ParentDir) {
+            return Err(SecurityError::PathTraversalDetected);
+        }
         if let Component::Normal(os_name) = comp {
             let name = os_name.to_string_lossy();
             if is_dos_device(&name) {
                 return Err(SecurityError::PathTraversalDetected);
             }
+        }
+    }
+
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(SecurityError::PathTraversalDetected);
         }
     }
 

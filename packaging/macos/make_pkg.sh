@@ -2,7 +2,7 @@
 set -e
 
 TARGET_NAME="$1" # e.g. aarch64-apple-darwin or x86_64-apple-darwin
-VERSION="${2:-${VERSION:-0.2.0}}"
+VERSION="${2:-${VERSION:-0.3.0}}"
 IDENTIFIER="com.kaohaoyi.llmzip"
 
 ROOT_DIR="pkg_root"

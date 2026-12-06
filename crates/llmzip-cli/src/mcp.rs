@@ -18,7 +18,7 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 處理單行 JSON-RPC 2.0 請求並回傳序列化的 JSON-RPC 響應（若為通知則回傳 None）
 pub fn handle_json_rpc_line(line: &str) -> Option<String> {
-    let trimmed = line.trim();
+    let trimmed = line.trim().trim_start_matches('\u{feff}');
     if trimmed.is_empty() {
         return None;
     }
@@ -165,7 +165,20 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
         }),
 
         "tools/call" => {
-            let params = req.get("params").cloned().unwrap_or(Value::Null);
+            let params = match req.get("params") {
+                Some(p) if p.is_object() => p.clone(),
+                _ => {
+                    let resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {
+                            "code": -32602,
+                            "message": "Invalid params: 'params' must be a JSON object"
+                        }
+                    });
+                    return serde_json::to_string(&resp).ok();
+                }
+            };
             let tool_name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
 
@@ -308,13 +321,27 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                         .and_then(|p| p.as_str())
                         .unwrap_or("q4_k_m");
                     let preset = match preset_str.to_ascii_lowercase().as_str() {
-                        "q4_k_m" | "q4km" | "q4_k" => QuantPreset::GgufQ4KM,
-                        "q8_0" | "q8" | "q80" => QuantPreset::GgufQ8_0,
-                        "awq" | "awq_w4g128" | "w4g128" => QuantPreset::AwqW4G128,
-                        "nvfp4" | "fp4" => QuantPreset::Nvfp4,
-                        "mxfp4" => QuantPreset::Mxfp4,
-                        "fp8" | "fp8_e4m3" => QuantPreset::Fp8E4M3,
-                        _ => QuantPreset::GgufQ4KM,
+                        "q4_k_m" | "q4km" | "q4_k" => Some(QuantPreset::GgufQ4KM),
+                        "q8_0" | "q8" | "q80" => Some(QuantPreset::GgufQ8_0),
+                        "awq" | "awq_w4g128" | "w4g128" => Some(QuantPreset::AwqW4G128),
+                        "nvfp4" | "fp4" => Some(QuantPreset::Nvfp4),
+                        "mxfp4" => Some(QuantPreset::Mxfp4),
+                        "fp8" | "fp8_e4m3" => Some(QuantPreset::Fp8E4M3),
+                        _ => None,
+                    };
+                    let preset = match preset {
+                        Some(p) => p,
+                        None => {
+                            let resp = json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "isError": true,
+                                    "content": [{"type": "text", "text": format!("Invalid preset: '{}'", preset_str)}]
+                                }
+                            });
+                            return serde_json::to_string(&resp).ok();
+                        }
                     };
 
                     match validate_target_path(Path::new(output)) {
@@ -412,7 +439,27 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                                                         Ok(plan) => {
                                                             let total_bytes =
                                                                 plan.total_output_file_size;
-                                                            let cfg = EngineConfig::default();
+                                                            let mut cfg = EngineConfig::default();
+                                                            if let Some(s) = args
+                                                                .get("sanitize")
+                                                                .and_then(|v| v.as_bool())
+                                                            {
+                                                                cfg.sanitize_non_finite = s;
+                                                            }
+                                                            if let Some(l) = args
+                                                                .get("line")
+                                                                .and_then(|v| v.as_str())
+                                                            {
+                                                                cfg.line_profile = match l
+                                                                    .to_ascii_lowercase()
+                                                                    .as_str()
+                                                                {
+                                                                    "fast" => llmzip_core::streamer::LineProfile::Fast,
+                                                                    "standard" => llmzip_core::streamer::LineProfile::Standard,
+                                                                    "slow" | "flaky" => llmzip_core::streamer::LineProfile::Slow,
+                                                                    _ => llmzip_core::streamer::LineProfile::Auto,
+                                                                };
+                                                            }
                                                             match StreamingQuantizeEngine::new_or_resume(vtas, plan, &safe_output, cfg) {
                                                                 Err(e) => json!({
                                                                     "jsonrpc": "2.0",
@@ -520,7 +567,7 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                                                     "id": id,
                                                     "result": {
                                                         "isError": true,
-                                                        "content": [{"type": "text", "text": format!("INVALID: File '{}' has unknown magic header {:?}. Not a GGUF container.", file_path, magic)}]
+                                                        "content": [{"type": "text", "text": format!("INVALID: File '{}' is not a valid GGUF container.", file_path)}]
                                                     }
                                                 })
                                             }

@@ -9,6 +9,9 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   build:
     name: Build & Package - ${{ matrix.target }}
@@ -67,11 +70,14 @@ jobs:
       - name: Build release binaries
         run: cargo build -p llmzip-cli -p llmzip-ffi --release --target ${{ matrix.target }}
 
+      - name: Run workspace tests
+        run: cargo test --workspace
+
       # Linux Packaging (tar.gz + .deb installer)
       - name: Package Linux
         if: ${{ matrix.platform == 'linux' }}
         run: |
-          RAW_TAG="${GITHUB_REF_NAME:-v0.2.0}"
+          RAW_TAG=$([ "${GITHUB_REF_TYPE}" = "tag" ] && echo "${GITHUB_REF_NAME}" || echo "v0.3.0")
           CLEAN_VER="${RAW_TAG#v}"
           
           mkdir -p dist_staging/bin dist_staging_c
@@ -90,7 +96,7 @@ jobs:
       - name: Package macOS
         if: ${{ matrix.platform == 'macos' }}
         run: |
-          RAW_TAG="${GITHUB_REF_NAME:-v0.2.0}"
+          RAW_TAG=$([ "${GITHUB_REF_TYPE}" = "tag" ] && echo "${GITHUB_REF_NAME}" || echo "v0.3.0")
           CLEAN_VER="${RAW_TAG#v}"
           
           mkdir -p dist_staging/bin dist_staging_c
@@ -110,7 +116,7 @@ jobs:
         if: ${{ matrix.platform == 'windows' }}
         shell: pwsh
         run: |
-          $rawTag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.2.0" }
+          $rawTag = if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.3.0" }
           $cleanVer = $rawTag.TrimStart('v')
           
           New-Item -ItemType Directory -Path dist_staging -Force | Out-Null
@@ -133,6 +139,39 @@ jobs:
           }
           $LASTEXITCODE = 0
           
+      - name: Generate per-platform SHA256SUMS
+        shell: pwsh
+        run: |
+          $names = @()
+          $names += @(Get-ChildItem -File -Filter 'llmzip-*' | Select-Object -ExpandProperty Name)
+          $names += @(Get-ChildItem -File -Filter '*.deb' | Select-Object -ExpandProperty Name)
+          $names += @(Get-ChildItem -File -Filter '*.pkg' | Select-Object -ExpandProperty Name)
+          $names += @(Get-ChildItem -File -Filter '*-setup.exe' | Select-Object -ExpandProperty Name)
+          $names = $names | Sort-Object -Unique
+          $sumFile = "SHA256SUMS-${{ matrix.name }}.txt"
+          $lines = foreach ($name in $names) { "$((Get-FileHash $name -Algorithm SHA256).Hash.ToLower())  $name" }
+          Set-Content -Path $sumFile -Value $lines -Encoding ascii
+
+      - name: Sign SHA256SUMS (optional GPG)
+        if: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+        shell: pwsh
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          $home = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'llmzip-gnupg' } else { Join-Path $env:TEMP 'llmzip-gnupg' }
+          New-Item -ItemType Directory -Force $home | Out-Null
+          Set-Content -Path (Join-Path $home 'key.asc') -Value $env:GPG_PRIVATE_KEY -NoNewline
+          gpg --homedir $home --batch --pinentry-mode loopback --passphrase $env:GPG_PASSPHRASE --import (Join-Path $home 'key.asc')
+          $keyId = if ($env:GPG_KEY_ID) { $env:GPG_KEY_ID } else { '' }
+          Get-ChildItem -File -Filter 'SHA256SUMS-*.txt' | ForEach-Object {
+            $gpgArgs = @('--homedir', $home, '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase', $env:GPG_PASSPHRASE)
+            if ($keyId) { $gpgArgs += @('--local-user', $keyId) }
+            & gpg @gpgArgs --detach-sign --output "$($_.FullName).sig" $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Upload artifacts to Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
@@ -142,6 +181,8 @@ jobs:
             *.deb
             *.pkg
             *-setup.exe
+            SHA256SUMS-*.txt
+            SHA256SUMS-*.txt.sig
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

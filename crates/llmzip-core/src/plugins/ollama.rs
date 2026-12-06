@@ -1,8 +1,9 @@
 use crate::error::{LlmZipError, Result};
-use crate::hasher::sha256_hex;
+use crate::hasher::{sha256_hex, StreamingSha256};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +72,23 @@ impl OllamaPlugin {
             .join(model)
     }
 
+    fn validate_segment(seg: &str, field: &str) -> Result<()> {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg.contains("..")
+            || seg.contains('/')
+            || seg.contains('\\')
+            || seg.contains('\0')
+        {
+            return Err(LlmZipError::SecurityPathViolation {
+                offending_path: seg.to_string(),
+                reason: format!("Invalid Ollama {} segment", field),
+            });
+        }
+        Ok(())
+    }
+
     /// Injects a completed GGUF file directly into Ollama's local storage and registers its manifest.
     pub fn inject_model(
         &self,
@@ -78,18 +96,44 @@ impl OllamaPlugin {
         tag: &str,
         gguf_path: &Path,
     ) -> Result<(PathBuf, PathBuf)> {
+        Self::validate_segment(tag, "tag")?;
+        let (registry, namespace, pure_model) = Self::parse_model_name(model_name);
+        Self::validate_segment(&registry, "registry")?;
+        Self::validate_segment(&namespace, "namespace")?;
+        Self::validate_segment(&pure_model, "model_name")?;
+
         let blobs_dir = self.blobs_dir();
         fs::create_dir_all(&blobs_dir).map_err(LlmZipError::Io)?;
 
-        let gguf_bytes = fs::read(gguf_path).map_err(LlmZipError::Io)?;
-        let gguf_hash = sha256_hex(&gguf_bytes);
+        // Stream GGUF in 1 MiB chunks to compute SHA-256 without loading entire model into RAM
+        let tmp_unverified =
+            blobs_dir.join(format!("tmp-ollama-{}.unverified", std::process::id()));
+        let mut src_file = fs::File::open(gguf_path).map_err(LlmZipError::Io)?;
+        let mut dst_file = fs::File::create(&tmp_unverified).map_err(LlmZipError::Io)?;
+        let mut hasher = StreamingSha256::new();
+        let mut buf = vec![0u8; 1024 * 1024];
+        let mut gguf_size: u64 = 0;
+
+        loop {
+            let n = src_file.read(&mut buf).map_err(LlmZipError::Io)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            dst_file.write_all(&buf[..n]).map_err(LlmZipError::Io)?;
+            gguf_size += n as u64;
+        }
+        dst_file.flush().map_err(LlmZipError::Io)?;
+        drop(dst_file);
+
+        let gguf_hash = hasher.finalize_hex();
         let blob_filename = format!("sha256-{}", gguf_hash);
         let blob_path = blobs_dir.join(&blob_filename);
-
-        // Atomic write to .unverified first, then atomic rename
-        let unverified_blob = blobs_dir.join(format!("{}.unverified", blob_filename));
-        fs::write(&unverified_blob, &gguf_bytes).map_err(LlmZipError::Io)?;
-        fs::rename(&unverified_blob, &blob_path).map_err(LlmZipError::Io)?;
+        if blob_path.exists() {
+            let _ = fs::remove_file(&tmp_unverified);
+        } else {
+            fs::rename(&tmp_unverified, &blob_path).map_err(LlmZipError::Io)?;
+        }
 
         // 2. Create config JSON blob
         let config_json = serde_json::json!({
@@ -119,11 +163,10 @@ impl OllamaPlugin {
             layers: vec![OllamaLayer {
                 media_type: "application/vnd.ollama.image.model".to_string(),
                 digest: format!("sha256:{}", gguf_hash),
-                size: gguf_bytes.len() as u64,
+                size: gguf_size,
             }],
         };
 
-        let (registry, namespace, pure_model) = Self::parse_model_name(model_name);
         let manifest_dir = self.manifests_dir(&registry, &namespace, &pure_model);
         fs::create_dir_all(&manifest_dir).map_err(LlmZipError::Io)?;
 

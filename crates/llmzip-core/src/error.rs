@@ -72,6 +72,8 @@ pub enum LlmZipError {
     SwarmError { peer: String, reason: String },
     /// Cluster streaming direct-write error (vLLM / SGLang IPC, shared memory).
     ClusterError { target: String, reason: String },
+    /// Dynamic In-VRAM Streaming error (OOM budget exceedance, commit gate violation, transfer fail).
+    VramError { reason: String },
 }
 
 impl fmt::Display for LlmZipError {
@@ -151,6 +153,7 @@ impl fmt::Display for LlmZipError {
             Self::PipeError { pipe_path, reason } => write!(f, "[Pipe Error] Pipe '{}': {}", pipe_path, reason),
             Self::SwarmError { peer, reason } => write!(f, "[Swarm Error] Peer '{}': {}", peer, reason),
             Self::ClusterError { target, reason } => write!(f, "[Cluster Error] Target '{}': {}", target, reason),
+            Self::VramError { reason } => write!(f, "[VRAM Error] {}", reason),
         }
     }
 }

@@ -13,4 +13,5 @@ pub mod quant;
 pub mod ringbuf;
 pub mod streamer;
 pub mod swarm;
+pub mod vram;
 pub mod wal;

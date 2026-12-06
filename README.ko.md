@@ -1,3 +1,5 @@
+> **0.3.0 CE launch note:** v0.4.0 cluster/P2P swarm, Strata MoE, and v0.5.0 VRAM streaming are NOT enabled; Python FFI multi-shard limits apply to the Python/FFI entry points, not CLI. See English README for details.
+
 # LLMZIP (커뮤니티 오픈소스 버전 Community Edition)
 
 > **임시 파일 생성 없는 스트리밍 LLM 양자화 & 모델 로더.**  
@@ -5,7 +7,7 @@
 
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
-[![Version](https://img.shields.io/badge/version-0.2.0--CE-green.svg)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
 [![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
@@ -259,7 +261,7 @@ llmzip pull --target jan mistralai/Mistral-7B-Instruct-v0.3
 Ollama의 `/api/pull` 요청을 가로채 즉시 스트리밍 양자화를 진행하고, 나머지 요청은 네이티브 Ollama (11434) 로 투명하게 프록시:
 
 ```bash
-llmzip serve --ollama-proxy --port 11435 --upstream-port 11434
+llmzip serve --ollama-proxy --port 11435
 ```
 
 ### 4. llama.cpp 전용 명명된 파이프(Named Pipe / Unix FIFO) 스트리밍 출력

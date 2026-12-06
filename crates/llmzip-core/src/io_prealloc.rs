@@ -15,21 +15,37 @@ fn is_pid_alive(pid: u32) -> bool {
                 dwProcessId: u32,
             ) -> *mut std::ffi::c_void;
             fn CloseHandle(hObject: *mut std::ffi::c_void) -> i32;
+            fn GetLastError() -> u32;
         }
         const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const ERROR_ACCESS_DENIED: u32 = 5;
+        const ERROR_INVALID_PARAMETER: u32 = 87;
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if !handle.is_null() {
             CloseHandle(handle);
             true
         } else {
-            false
+            let err = GetLastError();
+            if err == ERROR_ACCESS_DENIED {
+                true
+            } else {
+                err != ERROR_INVALID_PARAMETER
+            }
         }
     }
 }
 
 #[cfg(unix)]
 fn is_pid_alive(pid: u32) -> bool {
-    unsafe { libc::kill(pid as i32, 0) == 0 }
+    let res = unsafe { libc::kill(pid as i32, 0) };
+    if res == 0 {
+        return true;
+    }
+    let err = std::io::Error::last_os_error().raw_os_error();
+    if err == Some(libc::EPERM) {
+        return true;
+    }
+    err != Some(libc::ESRCH)
 }
 
 #[cfg(not(any(windows, unix)))]
@@ -82,8 +98,15 @@ impl PreallocatedOutputFile {
                                     line.trim_start_matches("pid=").trim().parse::<u32>()
                                 {
                                     if !is_pid_alive(dead_pid) {
-                                        let _ = fs::remove_file(&lock_path);
-                                        continue;
+                                        // Re-read immediately before removing to avoid removing a
+                                        // lock another recovering process has just replaced.
+                                        let unchanged = fs::read_to_string(&lock_path)
+                                            .map(|current| current == content)
+                                            .unwrap_or(false);
+                                        if unchanged {
+                                            let _ = fs::remove_file(&lock_path);
+                                            continue;
+                                        }
                                     }
                                 }
                             }

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -e
 
-VERSION="${1:-${VERSION:-0.2.0}}"
+VERSION="${1:-${VERSION:-0.3.0}}"
+VERSION="${VERSION#v}"
+# dpkg-deb requires Version to start with a digit; fall back for branch-name workflow dispatches.
+case "$VERSION" in
+  ''|[!0-9]*) VERSION="0.3.0" ;;
+esac
 ARCH="${2:-${ARCH:-amd64}}"
 PKG_DIR="llmzip_${VERSION}_${ARCH}"
 

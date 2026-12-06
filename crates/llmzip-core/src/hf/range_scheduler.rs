@@ -151,6 +151,37 @@ pub async fn fetch_chunk_with_retry(
             continue;
         }
 
+        if status == reqwest::StatusCode::PARTIAL_CONTENT {
+            if let Some(cr_hdr) = resp.headers().get(reqwest::header::CONTENT_RANGE) {
+                let cr_str = cr_hdr.to_str().unwrap_or("");
+                if let Some(rest) = cr_str.strip_prefix("bytes ") {
+                    if let Some(start_str) = rest.split('-').next() {
+                        if let Ok(actual_start) = start_str.trim().parse::<u64>() {
+                            if actual_start != chunk.byte_start {
+                                return Err(LlmZipError::HttpRangeViolation {
+                                    shard_name: chunk.shard_name.clone(),
+                                    expected_start: chunk.byte_start,
+                                    actual_start,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else {
+                last_error = format!(
+                    "Missing Content-Range header on 206 response for {}",
+                    range_header
+                );
+                continue;
+            }
+        } else if chunk.byte_start != 0 {
+            return Err(LlmZipError::HttpRangeViolation {
+                shard_name: chunk.shard_name.clone(),
+                expected_start: chunk.byte_start,
+                actual_start: 0,
+            });
+        }
+
         match resp.bytes().await {
             Ok(bytes) => {
                 let expected_len = chunk.len();
@@ -207,14 +238,22 @@ impl ParallelRangeScheduler {
         let (out_tx, out_rx) = mpsc::channel(self.concurrency * 2);
 
         tokio::spawn(async move {
+            let max_window = self.concurrency * 2;
             let (raw_tx, mut raw_rx) =
-                mpsc::channel::<(usize, Result<Bytes>)>(self.concurrency * 2);
+                mpsc::channel::<(usize, Result<Bytes>, tokio::sync::OwnedSemaphorePermit)>(
+                    max_window,
+                );
             let sem = Arc::new(Semaphore::new(self.concurrency));
+            let window_sem = Arc::new(Semaphore::new(max_window));
 
-            // Spawn background task to launch downloads bounded by concurrency
+            // Spawn background task to launch downloads bounded by concurrency and window backpressure
             let client = self.client.clone();
             tokio::spawn(async move {
                 for chunk in chunks {
+                    let window_permit = match window_sem.clone().acquire_owned().await {
+                        Ok(p) => p,
+                        Err(_) => break,
+                    };
                     let permit = match sem.clone().acquire_owned().await {
                         Ok(p) => p,
                         Err(_) => break,
@@ -225,19 +264,23 @@ impl ParallelRangeScheduler {
                     tokio::spawn(async move {
                         let idx = chunk.chunk_idx;
                         let res = fetch_chunk_with_retry(&client, &chunk, 3).await;
-                        let _ = raw_tx.send((idx, res)).await;
                         drop(permit);
+                        let _ = raw_tx.send((idx, res, window_permit)).await;
                     });
                 }
             });
 
             // Reassembler collects out-of-order chunks and flushes strictly ordered
             let mut reassembler = OrderedChunkReassembler::new();
+            let mut window_permits: BTreeMap<usize, tokio::sync::OwnedSemaphorePermit> =
+                BTreeMap::new();
 
             while !reassembler.is_complete(total_chunks) {
                 // First drain whatever ordered chunks are ready
                 while let Some((idx, data)) = reassembler.pop_next() {
-                    if out_tx.send(Ok((idx, data))).await.is_err() {
+                    let send_res = out_tx.send(Ok((idx, data))).await;
+                    window_permits.remove(&idx);
+                    if send_res.is_err() {
                         return; // Downstream receiver dropped
                     }
                 }
@@ -248,10 +291,11 @@ impl ParallelRangeScheduler {
 
                 // Wait for next arrived chunk from workers
                 match raw_rx.recv().await {
-                    Some((idx, Ok(data))) => {
+                    Some((idx, Ok(data), wp)) => {
+                        window_permits.insert(idx, wp);
                         reassembler.push(idx, data);
                     }
-                    Some((_idx, Err(err))) => {
+                    Some((_idx, Err(err), _wp)) => {
                         let _ = out_tx.send(Err(err)).await;
                         return;
                     }
@@ -259,6 +303,7 @@ impl ParallelRangeScheduler {
                         // All worker channels closed; flush any remaining
                         while let Some((idx, data)) = reassembler.pop_next() {
                             let _ = out_tx.send(Ok((idx, data))).await;
+                            window_permits.remove(&idx);
                         }
                         break;
                     }

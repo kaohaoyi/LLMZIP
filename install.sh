@@ -27,28 +27,31 @@ case "$OS" in
     ;;
 esac
 
-TAG="${LLMZIP_VERSION:-v0.2.0}"
+TAG="${LLMZIP_VERSION:-v0.3.0}"
 ASSET="llmzip-${TAG}-${TARGET}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
 
+TMPFILE=$(mktemp)
+trap 'rm -f "$TMPFILE"' EXIT
+
 echo "[*] Downloading LLMZIP for ${TARGET}..."
 if command -v curl >/dev/null 2>&1; then
-  curl -fsSL "$URL" -o /tmp/llmzip.tar.gz || {
+  curl -fsSL "$URL" -o "$TMPFILE" || {
     echo "[!] Prebuilt binary not yet on release. Falling back to compiling via cargo git..." >&2
     cargo install --git "https://github.com/${REPO}.git" llmzip-cli --locked
     exit 0
   }
 elif command -v wget >/dev/null 2>&1; then
-  wget -qO /tmp/llmzip.tar.gz "$URL" || {
+  wget -qO "$TMPFILE" "$URL" || {
     echo "[!] Prebuilt binary not yet on release. Falling back to compiling via cargo git..." >&2
     cargo install --git "https://github.com/${REPO}.git" llmzip-cli --locked
     exit 0
   }
 fi
 
-tar -xzf /tmp/llmzip.tar.gz -C "$INSTALL_DIR" llmzip
+tar -xzf "$TMPFILE" -C "$INSTALL_DIR" llmzip
 chmod +x "$INSTALL_DIR/llmzip"
-rm -f /tmp/llmzip.tar.gz
+rm -f "$TMPFILE"
 
 echo "[✓] LLMZIP installed successfully to $INSTALL_DIR/llmzip"
 if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then

@@ -3,7 +3,7 @@ use crate::cloud::credentials::CloudCredentials;
 use crate::error::{LlmZipError, Result};
 use bytes::Bytes;
 use object_store::path::Path as StorePath;
-use object_store::{MultipartUpload, ObjectStore};
+use object_store::{MultipartUpload, ObjectStore, ObjectStoreExt};
 use std::sync::Arc;
 
 pub const DEFAULT_S3_PART_SIZE: usize = 16 * 1024 * 1024; // 16 MiB

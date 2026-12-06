@@ -88,12 +88,17 @@ impl HfClient {
 
     /// Create client with a custom base endpoint (essential for mock testing and enterprise proxies).
     pub fn with_endpoint(auth_token: Option<String>, base_url: String) -> Self {
+        let resolved_token = auth_token
+            .or_else(|| env::var("HF_TOKEN").ok())
+            .or_else(|| env::var("HUGGING_FACE_HUB_TOKEN").ok())
+            .filter(|t| !t.trim().is_empty());
+
         let mut headers = HeaderMap::new();
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static("LLMZIP-NativeStreamer/0.3.0"),
         );
-        if let Some(ref token) = auth_token {
+        if let Some(ref token) = resolved_token {
             if let Ok(mut val) = HeaderValue::from_str(&format!("Bearer {}", token)) {
                 val.set_sensitive(true);
                 headers.insert(AUTHORIZATION, val);
@@ -107,7 +112,7 @@ impl HfClient {
         Self {
             client,
             base_url: base_url.trim_end_matches('/').to_string(),
-            auth_token,
+            auth_token: resolved_token,
         }
     }
 

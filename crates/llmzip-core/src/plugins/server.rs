@@ -63,19 +63,55 @@ pub async fn run_ollama_proxy(config: OllamaProxyConfig) -> Result<()> {
         let config = config.clone();
 
         tokio::spawn(async move {
-            let mut buf = vec![0u8; 8192];
-            let n = match socket.read(&mut buf).await {
-                Ok(n) if n > 0 => n,
-                _ => return,
-            };
-
-            let req_str = String::from_utf8_lossy(&buf[..n]);
-            let lines: Vec<&str> = req_str.lines().collect();
-            if lines.is_empty() {
-                return;
+            static PULL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            struct TempFileGuard(std::path::PathBuf);
+            impl Drop for TempFileGuard {
+                fn drop(&mut self) {
+                    let _ = fs::remove_file(&self.0);
+                }
             }
 
-            let first_line = lines[0];
+            let mut buf = Vec::with_capacity(4096);
+            let mut tmp = [0u8; 2048];
+            let mut header_end = None;
+            loop {
+                match socket.read(&mut tmp).await {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&tmp[..n]);
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            break;
+                        }
+                        if buf.len() > 65536 {
+                            return;
+                        }
+                    }
+                    Err(_) => return,
+                }
+            }
+
+            let header_end = match header_end {
+                Some(e) => e,
+                None => return,
+            };
+            let header_str = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+            let mut content_len: usize = 0;
+            for line in header_str.lines() {
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse::<usize>().unwrap_or(0).min(65536);
+                    }
+                }
+            }
+            while buf.len() < header_end + content_len {
+                match socket.read(&mut tmp).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                }
+            }
+
+            let first_line = header_str.lines().next().unwrap_or("");
             let parts: Vec<&str> = first_line.split_whitespace().collect();
             if parts.len() < 2 {
                 return;
@@ -93,7 +129,31 @@ pub async fn run_ollama_proxy(config: OllamaProxyConfig) -> Result<()> {
                 );
                 let _ = socket.write_all(resp.as_bytes()).await;
             } else if method == "GET" && path == "/api/tags" {
-                let body = r#"{"models":[]}"#;
+                let mut models = Vec::new();
+                let manifests_root = plugin.root_dir.join("manifests");
+                if let Ok(regs) = fs::read_dir(&manifests_root) {
+                    for reg in regs.flatten() {
+                        if let Ok(nss) = fs::read_dir(reg.path()) {
+                            for ns in nss.flatten() {
+                                if let Ok(ms) = fs::read_dir(ns.path()) {
+                                    for m in ms.flatten() {
+                                        if let Ok(tags) = fs::read_dir(m.path()) {
+                                            for t in tags.flatten() {
+                                                let name = format!(
+                                                    "{}:{}",
+                                                    m.file_name().to_string_lossy(),
+                                                    t.file_name().to_string_lossy()
+                                                );
+                                                models.push(serde_json::json!({ "name": name }));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let body = serde_json::json!({ "models": models }).to_string();
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
@@ -101,14 +161,24 @@ pub async fn run_ollama_proxy(config: OllamaProxyConfig) -> Result<()> {
                 );
                 let _ = socket.write_all(resp.as_bytes()).await;
             } else if method == "POST" && path == "/api/pull" {
-                // Parse JSON payload from HTTP body
-                let body_start = req_str.find("\r\n\r\n").map(|idx| idx + 4).unwrap_or(n);
-                let body_str = &req_str[body_start..];
-                let pull_req: Value = serde_json::from_str(body_str).unwrap_or_default();
-                let model_name = pull_req["name"]
-                    .as_str()
-                    .unwrap_or("Qwen/Qwen2.5-7B")
-                    .trim_start_matches("hf.co/");
+                let body_end = (header_end + content_len).min(buf.len());
+                let body_str = String::from_utf8_lossy(&buf[header_end..body_end]);
+                let pull_req: Value = match serde_json::from_str(&body_str) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        let resp = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+                };
+                let model_name = match pull_req["name"].as_str() {
+                    Some(n) if !n.trim().is_empty() => n.trim().trim_start_matches("hf.co/"),
+                    _ => {
+                        let resp = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+                };
 
                 // Start chunked / streaming response to Ollama client
                 let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
@@ -117,9 +187,14 @@ pub async fn run_ollama_proxy(config: OllamaProxyConfig) -> Result<()> {
                 // Send progress: "pulling manifest"
                 send_ndjson_chunk(&mut socket, r#"{"status":"pulling manifest"}"#).await;
 
-                // Download via HfParallelStreamer
-                let temp_gguf =
-                    std::env::temp_dir().join(format!("ollama_pull_{}.gguf", std::process::id()));
+                // Download via HfParallelStreamer using collision-free temp path + RAII guard
+                let seq = PULL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let temp_gguf = std::env::temp_dir().join(format!(
+                    "ollama_pull_{}_{}.gguf",
+                    std::process::id(),
+                    seq
+                ));
+                let _guard = TempFileGuard(temp_gguf.clone());
                 let streamer_cfg = HfStreamerConfig {
                     repo_id: model_name.to_string(),
                     revision: None,
@@ -147,14 +222,26 @@ pub async fn run_ollama_proxy(config: OllamaProxyConfig) -> Result<()> {
                         )
                         .await;
                         let tag = "latest";
-                        let pure_name = model_name.split('/').next_back().unwrap_or(model_name);
-                        let _ = plugin.inject_model(pure_name, tag, &path);
-                        let _ = fs::remove_file(&temp_gguf);
-                        send_ndjson_chunk(&mut socket, r#"{"status":"success"}"#).await;
+                        let pure_name = model_name
+                            .split(['/', '\\'])
+                            .next_back()
+                            .unwrap_or(model_name);
+                        if let Err(e) = plugin.inject_model(pure_name, tag, &path) {
+                            let err_json = serde_json::json!({
+                                "error": format!("Failed injecting model: {}", e)
+                            })
+                            .to_string();
+                            send_ndjson_chunk(&mut socket, &err_json).await;
+                        } else {
+                            send_ndjson_chunk(&mut socket, r#"{"status":"success"}"#).await;
+                        }
                     }
                     Err(e) => {
-                        let err_msg = format!(r#"{{"error":"Failed pulling model: {}"}}"#, e);
-                        send_ndjson_chunk(&mut socket, &err_msg).await;
+                        let err_json = serde_json::json!({
+                            "error": format!("Failed pulling model: {}", e)
+                        })
+                        .to_string();
+                        send_ndjson_chunk(&mut socket, &err_json).await;
                     }
                 }
 

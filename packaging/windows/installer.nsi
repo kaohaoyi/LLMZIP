@@ -2,7 +2,7 @@
 Unicode True
 !define PRODUCT_NAME "LLMZIP"
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.2.0"
+  !define PRODUCT_VERSION "0.3.0"
 !endif
 !define PRODUCT_PUBLISHER "kaohaoyi"
 !define PRODUCT_WEB_SITE "https://github.com/kaohaoyi/LLMZIP"

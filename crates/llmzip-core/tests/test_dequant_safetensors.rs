@@ -162,3 +162,34 @@ fn test_bf16_edge_cases_nan_and_max() {
     assert_eq!(neg_inf_val, 0xFF80);
     assert_ne!((max_val >> 7) & 0xFF, 0xFF);
 }
+
+#[test]
+fn test_q6k_discriminatory_single_point_layout_guards() {
+    use llmzip_core::quant::gguf_simd::quantize_q6_k;
+
+    // Single-point excitation: any adjacent-pairing layout would put a non-zero
+    // nibble in byte 0 high bits; ggml Q6_K standard requires byte 0 high nibble = 0.
+    let mut src = vec![0.0f32; 256];
+    src[1] = 1.0;
+    let bytes = quantize_q6_k(&src);
+    assert_eq!(bytes.len(), 210);
+    assert_eq!(
+        bytes[0] & 0x0F,
+        0,
+        "element 1 must not affect byte 0 low nibble"
+    );
+    assert_eq!(
+        bytes[0] >> 4,
+        0,
+        "element 1 must not affect byte 0 high nibble"
+    );
+    assert_ne!(bytes[1], 0, "element 1 should be represented in byte 1");
+
+    // Cross-stride discrimination: element 32/64/96 must not alias element 1.
+    let mut src32 = vec![0.0f32; 256];
+    src32[32] = 1.0;
+    let bytes32 = quantize_q6_k(&src32);
+    assert_eq!(bytes32[0] >> 4, 0);
+    assert_eq!(bytes32[64], 0);
+    assert_ne!(bytes32[32], 0);
+}

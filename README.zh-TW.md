@@ -1,3 +1,5 @@
+> **0.3.0 CE launch note:** v0.4.0 cluster/P2P swarm, Strata MoE, and v0.5.0 VRAM streaming are NOT enabled; Python FFI multi-shard limits apply to the Python/FFI entry points, not CLI. See English README for details.
+
 # LLMZIP（社群開源版 Community Edition）
 
 > **零暫存檔串流量化器與模型加載引擎。**  
@@ -5,7 +7,7 @@
 
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
-[![Version](https://img.shields.io/badge/version-0.2.0--CE-green.svg)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
 [![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
@@ -262,7 +264,7 @@ llmzip pull --target jan mistralai/Mistral-7B-Instruct-v0.3
 攔截本機 Ollama 的 `/api/pull` 請求執行邊載邊轉，其餘請求透明轉發至原生 Ollama (11434)：
 
 ```bash
-llmzip serve --ollama-proxy --port 11435 --upstream-port 11434
+llmzip serve --ollama-proxy --port 11435
 ```
 
 ### 4. llama.cpp 專屬具名管道（Named Pipe / Unix FIFO）串流輸出
