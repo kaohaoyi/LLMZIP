@@ -10,7 +10,7 @@ name = "llmzip_py"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pyo3 = { version = "0.29", features = ["extension-module", "abi3-py39"] }
+pyo3 = { version = "0.29", features = ["abi3-py39"] }
 llmzip-core = { workspace = true }
 serde_json.workspace = true
 tokio = { version = "1.38", features = ["rt-multi-thread"] }
