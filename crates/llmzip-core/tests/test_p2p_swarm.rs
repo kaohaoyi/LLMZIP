@@ -7,7 +7,8 @@ async fn test_p2p_swarm_server_and_fetch_roundtrip() {
     let seeder = Arc::new(SwarmSeeder::new());
     let manifest = seeder
         .seed_raw_bytes("test-llama-8b", &dummy_weights, 1024 * 128)
-        .await;
+        .await
+        .expect("seed_raw_bytes failed");
     assert_eq!(manifest.chunks.len(), 4);
 
     let server_addr = seeder
@@ -43,7 +44,7 @@ async fn test_p2p_swarm_server_and_fetch_roundtrip() {
 #[tokio::test]
 async fn test_p2p_swarm_poison_chunk_rejection() {
     let dummy_weights = vec![0x11u8; 1024 * 64];
-    let (mut manifest, _) = Chunker::split("poison-model", &dummy_weights, 1024 * 64);
+    let (mut manifest, _) = Chunker::split("poison-model", &dummy_weights, 1024 * 64).unwrap();
 
     // Deliberately corrupt expected hash in manifest
     manifest.chunks[0].sha256 =

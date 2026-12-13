@@ -541,7 +541,8 @@ fn swarm_seed(py: Python<'_>, model_id: &str, data: &[u8], chunk_size: usize) ->
     let bytes = data.to_vec();
     let res = py
         .detach(|| {
-            let (manifest, _) = llmzip_core::swarm::Chunker::split(&mid, &bytes, chunk_size);
+            let (manifest, _) = llmzip_core::swarm::Chunker::split(&mid, &bytes, chunk_size)
+                .map_err(|e| format!("{}", e))?;
             serde_json::to_string(&manifest).map_err(|e| format!("{}", e))
         })
         .map_err(PyValueError::new_err)?;

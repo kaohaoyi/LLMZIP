@@ -13,15 +13,15 @@ Requirements: Rust 1.80+ (`cargo`, `rustfmt`, `clippy`).
 
 ```bash
 cargo fmt --check
-cargo clippy -p llmzip-core -p llmzip-cli -p llmzip-ffi --all-targets
-cargo test -p llmzip-core -p llmzip-cli -p llmzip-ffi
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
-Note: `crates/llmzip-py` uses PyO3 `extension-module`, so build and test it separately with `maturin`:
+Note: `crates/llmzip-py` enables PyO3 `extension-module` only in `crates/llmzip-py/pyproject.toml` (`[tool.maturin] features`), so `cargo test --workspace` links against local `libpython` when Python 3.11+ is installed. To build and run the Python SDK tests locally:
 
 ```bash
 maturin develop --manifest-path crates/llmzip-py/Cargo.toml
-pytest crates/llmzip-py/tests
+LLMZIP_REQUIRE_PY_MODULE=1 python -m unittest discover -s crates/llmzip-py/tests -v
 ```
 
 For release binaries (CLI + C ABI):

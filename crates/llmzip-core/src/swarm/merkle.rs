@@ -22,13 +22,18 @@ pub struct ModelManifest {
 pub struct Chunker;
 
 impl Chunker {
-    /// Splits raw byte data into chunks and computes Merkle root and chunk hashes
-    pub fn split(model_id: &str, data: &[u8], chunk_size: usize) -> (ModelManifest, Vec<Bytes>) {
-        let chunk_size = if chunk_size == 0 {
-            1024 * 1024 * 8
-        } else {
-            chunk_size
-        };
+    /// Splits raw byte data into chunks and computes Merkle root and chunk hashes (X-6: reject chunk_size == 0)
+    pub fn split(
+        model_id: &str,
+        data: &[u8],
+        chunk_size: usize,
+    ) -> Result<(ModelManifest, Vec<Bytes>), LlmZipError> {
+        if chunk_size == 0 {
+            return Err(LlmZipError::SwarmError {
+                peer: model_id.to_string(),
+                reason: "chunk_size must be greater than 0".to_string(),
+            });
+        }
         let mut chunks_meta = Vec::new();
         let mut chunks_data = Vec::new();
         let mut root_hasher = Context::new(&SHA256);
@@ -67,7 +72,7 @@ impl Chunker {
             merkle_root,
         };
 
-        (manifest, chunks_data)
+        Ok((manifest, chunks_data))
     }
 
     /// In-flight Poison Defense: verifies chunk integrity against expected hash
@@ -97,7 +102,11 @@ mod tests {
     #[test]
     fn test_chunker_merkle_split_and_poison_detection() {
         let dummy_data = vec![0xAB; 1024 * 1024 * 2 + 512]; // 2MB + 512B
-        let (manifest, chunks) = Chunker::split("test-model-7b", &dummy_data, 1024 * 1024);
+        let (manifest, chunks) = Chunker::split("test-model-7b", &dummy_data, 1024 * 1024).unwrap();
+        assert!(
+            Chunker::split("test-model-7b", &dummy_data, 0).is_err(),
+            "chunk_size=0 must be rejected"
+        );
         assert_eq!(chunks.len(), 3);
         assert_eq!(manifest.chunks.len(), 3);
         assert!(!manifest.merkle_root.is_empty());

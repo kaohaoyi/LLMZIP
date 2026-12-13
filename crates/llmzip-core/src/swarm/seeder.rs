@@ -80,13 +80,13 @@ impl SwarmSeeder {
         model_id: &str,
         data: &[u8],
         chunk_size: usize,
-    ) -> ModelManifest {
-        let (manifest, chunks) = Chunker::split(model_id, data, chunk_size);
+    ) -> Result<ModelManifest, LlmZipError> {
+        let (manifest, chunks) = Chunker::split(model_id, data, chunk_size)?;
         self.store.insert_manifest(manifest.clone()).await;
         for (i, chunk) in chunks.into_iter().enumerate() {
             self.store.insert_chunk(model_id, i as u32, chunk).await;
         }
-        manifest
+        Ok(manifest)
     }
 
     /// Starts the asynchronous TCP seeder server daemon

@@ -26,22 +26,27 @@ def create_synthetic_safetensors(path: str):
 
 
 class TestLlmZipPy(unittest.TestCase):
-    def test_version_and_imports(self):
+    def _import_llmzip(self):
         try:
             import llmzip
+            return llmzip
         except ImportError:
+            if os.environ.get("LLMZIP_REQUIRE_PY_MODULE") == "1":
+                self.fail("llmzip module must be installed when LLMZIP_REQUIRE_PY_MODULE=1")
             self.skipTest("llmzip module not compiled into Python site-packages")
+
+    def test_version_and_imports(self):
+        llmzip = self._import_llmzip()
 
         self.assertEqual(llmzip.version(), "0.3.0")
         self.assertTrue(hasattr(llmzip, "pull"))
         self.assertTrue(hasattr(llmzip, "swarm_seed"))
         self.assertTrue(hasattr(llmzip, "swarm_pull"))
+        with self.assertRaises(ValueError):
+            llmzip.swarm_seed("test-model", b"abcd", 0)
 
     def test_inspect_and_quantize_with_progress(self):
-        try:
-            import llmzip
-        except ImportError:
-            self.skipTest("llmzip module not compiled into Python site-packages")
+        llmzip = self._import_llmzip()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             input_file = os.path.join(tmpdir, "model.safetensors")

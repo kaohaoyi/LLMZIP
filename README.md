@@ -8,12 +8,12 @@
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-74%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Tests](https://img.shields.io/badge/tests-76%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> **Notice for v0.1.0 Users**: Models previously quantized with preset `q4_k_m` under v0.1.0 (affected by the legacy Q6_K bitplane layout) may exhibit abnormal token generation in llama.cpp. Please re-quantize your models using v0.2.0.
+> **Notice for v0.1.0 Users**: Models previously quantized with preset `q4_k_m` under v0.1.0 (affected by the legacy Q6_K bitplane layout) may exhibit abnormal token generation in llama.cpp. Please re-quantize your models using v0.3.0+.
 
 ---
 
@@ -42,20 +42,20 @@ LLMZIP inspects only the 8-byte header prefix and JSON metadata of each `.safete
               │  Raw Weight Bytes (Zero Disk Dumps)
               ▼
    ┌───────────────────────┐
-   │ Rayon SIMD Quantizer  │ ──► Multi-threaded Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
+   │ Rayon Parallel Quant  │ ──► Multi-threaded Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
    └───────────────────────┘
               │  Quantized Blocks
               ▼
    ┌────────────────────────────────────────────────────────┐
    │ Pre-allocated Output File (fallocate / SetEndOfFile)   │
-   │ Header: 'UNVF' ──(LFS SHA-256 Verified)──► 'GGUF'     │
+   │ Header: 'UNVF' ──(Stream SHA-256 Verified)──► 'GGUF'   │
    └────────────────────────────────────────────────────────┘
 ```
 
 - **0 Temp Files**: The raw uncompressed tensors never touch local storage.
 - **0-Byte Redownload Resumption**: FIPS 180-4 SHA-256 registers (`H[0..7]`, byte count, tail buffer) are journaled in a `< 4KB` Micro-WAL. If your connection drops, resume with HTTP `206 Partial Content`.
-- **Cryptographic Commit Lock (`UNVF` → `GGUF`)**: Files remain locked with magic header `UNVF`. Only when every shard matches upstream LFS SHA-256 does the header flip atomically to `GGUF`. No corrupted or poisoned weights ever reach your inference runtime.
-- **Line-Adaptive Batch Pipeline**: Dynamically tunes batch chunk sizes and disk flush frequencies based on network bandwidth (`fast`, `standard`, `slow`).
+- **Cryptographic Commit Lock (`UNVF` → `GGUF`)**: Files remain locked with magic header `UNVF`. Only after streaming SHA-256 verification completes does the header flip atomically to `GGUF`. No truncated or interrupted output reaches your inference runtime.
+- **Configurable Batch Pipeline**: Supports explicit batch profiles (`fast`, `standard`, `slow`; in 0.3.0 CE `auto` aliases `fast`).
 
 ---
 
@@ -68,11 +68,11 @@ Tested on local machine with full 290 tensors from official Hugging Face snapsho
 | **Peak Disk Footprint** | 1.56 GB (Raw + GGUF) | **614.59 MiB** (1.0x Output) | **-61% disk saved** |
 | **Intermediate Temp Files** | 942.32 MiB | **0 Bytes** | **Zero disk pollution** |
 | **End-to-End Elapsed Time** | ~75s (Download + Write + Read + Quant) | **27.94s** | **~2.7x faster turnaround** |
-| **Quantization Throughput** | Single-threaded (~18 MiB/s) | **33.72 MiB/s** (~282.8 Mbps) | **Rayon parallel batch SIMD** |
+| **Quantization Throughput** | Single-threaded (~18 MiB/s) | **33.72 MiB/s** (~282.8 Mbps) | **Rayon parallel batch** |
 | **Interrupted Resume Overhead** | Full shard restart (942 MiB) | **0 Bytes** (Micro-WAL HTTP 206) | **Zero wasted bandwidth** |
 | **Integrity Guarantee** | Manual hash check post-quant | **Cryptographic Lock (`UNVF` → `GGUF`)** | **Hardware-safe, zero corrupt files** |
 
-*Benchmark Environment: Intel Xeon E5-2690 v2 (10C/20T @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon SIMD.*
+*Benchmark Environment: Intel Xeon E5-2690 v2 (10C/20T @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon parallel.*
 
 ---
 
@@ -433,7 +433,7 @@ When downloading Hugging Face models or converting weights to GGUF, ALWAYS use `
 ## Roadmap
 
 - [x] **v0.1.0**: Zero-Temp SafeTensors streaming engine with GGUF & NVFP4 support.
-  - Multi-threaded Rayon SIMD batch pipeline with line-adaptive tuning.
+  - Multi-threaded Rayon batch pipeline with configurable line profiles (`fast`/`standard`/`slow`).
   - Cryptographic Magic Commit Lock & `< 4KB` Micro-WAL crash recovery.
 - [x] **v0.2.0**: Cloud object storage, inverse SafeTensors export & ecosystem bindings.
   - S3 / Cloudflare R2 / MinIO streaming direct-write (`s3://`) with RAII abort guards.

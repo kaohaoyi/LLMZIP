@@ -1,5 +1,5 @@
 use llmzip_cli::mcp::handle_json_rpc_line;
-use llmzip_cli::security::{validate_target_path, SecurityError};
+use llmzip_cli::security::{validate_source_path, validate_target_path, SecurityError};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -54,6 +54,17 @@ fn test_security_path_validation() {
         Err(SecurityError::EmptyPath) => {}
         other => panic!("Expected EmptyPath, got {:?}", other),
     }
+}
+
+#[test]
+fn source_absolute_paths_are_accepted() {
+    assert!(validate_source_path(Path::new("/tmp/model-00001-of-00002.safetensors")).is_ok());
+    assert!(validate_source_path(Path::new(r"E:\models\model-00001-of-00002.safetensors")).is_ok());
+    assert!(validate_source_path(Path::new("models/model-00001-of-00002.safetensors")).is_ok());
+    assert_eq!(
+        validate_source_path(Path::new("../secret.safetensors")),
+        Err(SecurityError::PathTraversalDetected)
+    );
 }
 
 #[test]

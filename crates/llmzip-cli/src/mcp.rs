@@ -201,7 +201,7 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                                 "id": id,
                                 "result": {
                                     "isError": true,
-                                    "content": [{"type": "text", "text": format!("Security violation: {}", sec_err)}]
+                                    "content": [{"type": "text", "text": sec_err.to_string()}]
                                 }
                             }),
                             Ok(safe_source) => match std::fs::read(&safe_source) {
@@ -350,7 +350,7 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                             "id": id,
                             "result": {
                                 "isError": true,
-                                "content": [{"type": "text", "text": format!("Security violation: {}", sec_err)}]
+                                "content": [{"type": "text", "text": sec_err.to_string()}]
                             }
                         }),
                         Ok(safe_output) => match validate_source_path(Path::new(source)) {
@@ -359,7 +359,7 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                                 "id": id,
                                 "result": {
                                     "isError": true,
-                                    "content": [{"type": "text", "text": format!("Security violation: {}", sec_err)}]
+                                    "content": [{"type": "text", "text": sec_err.to_string()}]
                                 }
                             }),
                             Ok(safe_source) => match std::fs::read(&safe_source) {
@@ -526,7 +526,7 @@ pub fn handle_json_rpc_line(line: &str) -> Option<String> {
                             "id": id,
                             "result": {
                                 "isError": true,
-                                "content": [{"type": "text", "text": format!("Security violation: {}", sec_err)}]
+                                "content": [{"type": "text", "text": sec_err.to_string()}]
                             }
                         }),
                         Ok(safe_path) => {

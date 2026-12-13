@@ -20,7 +20,7 @@ impl fmt::Display for SecurityError {
                 write!(f, "Security violation: Invalid extension '{}'. Only .gguf and .awq files are permitted.", ext)
             }
             SecurityError::PathTraversalDetected => {
-                write!(f, "Security violation: Path traversal, absolute root, prefix drive or UNC detected in output path")
+                write!(f, "Security violation: Path traversal, disallowed root, prefix drive or symlink detected")
             }
             SecurityError::DisallowedOverwrite(msg) => {
                 write!(f, "Security violation: Overwrite disallowed: {}", msg)
@@ -43,15 +43,26 @@ fn is_dos_device(name: &str) -> bool {
 }
 
 fn has_windows_prefix(raw: &str) -> bool {
-    raw.starts_with('/')
-        || raw.starts_with('\\')
-        || raw.starts_with("\\\\")
-        || raw.starts_with("//")
+    raw.starts_with('\\')
         || (raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
 }
 
 fn has_windows_parent_dir(raw: &str) -> bool {
     raw.split(['/', '\\']).any(|part| part == "..")
+}
+
+/// 逐級檢查路徑各組件是否含符號鏈接 / Junction (Y-4)
+fn reject_symlinks(path: &Path) -> Result<(), SecurityError> {
+    let mut check_buf = PathBuf::new();
+    for comp in path.components() {
+        check_buf.push(comp);
+        if let Ok(meta) = std::fs::symlink_metadata(&check_buf) {
+            if meta.file_type().is_symlink() {
+                return Err(SecurityError::PathTraversalDetected);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 驗證輸出檔案路徑的安全性，防止路徑穿越、Windows 盤符逃逸、UNC 攻擊、DOS 裝置與非法副檔名
@@ -65,7 +76,7 @@ pub fn validate_target_path(path: &Path) -> Result<PathBuf, SecurityError> {
     }
 
     let raw = path.as_os_str().to_string_lossy();
-    if has_windows_prefix(&raw) || has_windows_parent_dir(&raw) {
+    if raw.starts_with('/') || has_windows_prefix(&raw) || has_windows_parent_dir(&raw) {
         return Err(SecurityError::PathTraversalDetected);
     }
 
@@ -90,16 +101,8 @@ pub fn validate_target_path(path: &Path) -> Result<PathBuf, SecurityError> {
         }
     }
 
-    // 3. 檢查符號鏈接 / Junction
-    let mut check_buf = PathBuf::new();
-    for comp in path.components() {
-        check_buf.push(comp);
-        if let Ok(meta) = std::fs::symlink_metadata(&check_buf) {
-            if meta.file_type().is_symlink() {
-                return Err(SecurityError::PathTraversalDetected);
-            }
-        }
-    }
+    // 3. 逐級檢查符號鏈接 / Junction
+    reject_symlinks(path)?;
 
     // 4. 副檔名強制白名單：.gguf, .awq
     let ext = path
@@ -133,7 +136,7 @@ pub fn validate_source_path(path: &Path) -> Result<PathBuf, SecurityError> {
     }
 
     let raw = path.as_os_str().to_string_lossy();
-    if has_windows_prefix(&raw) || has_windows_parent_dir(&raw) {
+    if has_windows_parent_dir(&raw) {
         return Err(SecurityError::PathTraversalDetected);
     }
 
@@ -149,11 +152,7 @@ pub fn validate_source_path(path: &Path) -> Result<PathBuf, SecurityError> {
         }
     }
 
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if meta.file_type().is_symlink() {
-            return Err(SecurityError::PathTraversalDetected);
-        }
-    }
+    reject_symlinks(path)?;
 
     Ok(path.to_path_buf())
 }

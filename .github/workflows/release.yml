@@ -2,6 +2,8 @@ name: Release Multi-Platform Installers & Binaries
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -13,8 +15,38 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  test:
+    name: Workspace Quality & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python (for llmzip-py libpython linking)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy check
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo test --locked --workspace
+
   build:
     name: Build & Package - ${{ matrix.target }}
+    needs: [test]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -34,7 +66,7 @@ jobs:
             cdylib: target/aarch64-apple-darwin/release/libllmzip_ffi.dylib
             platform: macos
 
-          - os: macos-13
+          - os: macos-latest
             target: x86_64-apple-darwin
             name: x86_64-apple-darwin
             binary: target/x86_64-apple-darwin/release/llmzip
@@ -68,10 +100,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binaries
-        run: cargo build -p llmzip-cli -p llmzip-ffi --release --target ${{ matrix.target }}
-
-      - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo build --locked -p llmzip-cli -p llmzip-ffi --release --target ${{ matrix.target }}
 
       # Linux Packaging (tar.gz + .deb installer)
       - name: Package Linux
