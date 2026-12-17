@@ -179,7 +179,7 @@ jobs:
           $names = $names | Sort-Object -Unique
           $sumFile = "SHA256SUMS-${{ matrix.name }}.txt"
           $lines = foreach ($name in $names) { "$((Get-FileHash $name -Algorithm SHA256).Hash.ToLower())  $name" }
-          Set-Content -Path $sumFile -Value $lines -Encoding ascii
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) $sumFile), (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
 
       - name: Sign SHA256SUMS (optional GPG)
         shell: pwsh

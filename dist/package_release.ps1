@@ -23,5 +23,6 @@ $hashes = Get-FileHash -Algorithm SHA256 @(
     "e:\Dev\AI\LLMZIP\target\release\llmzip_ffi.dll"
 )
 
-$hashes | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Out-File (Join-Path $distDir "SHA256SUMS.txt") -Encoding utf8
+$sumLines = $hashes | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" }
+[System.IO.File]::WriteAllText((Join-Path $distDir "SHA256SUMS.txt"), (($sumLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
 Write-Host "Bundle created successfully."
