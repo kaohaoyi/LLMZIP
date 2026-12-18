@@ -7,8 +7,8 @@ LLMZIP is a high-performance Rust engine and CLI designed to solve the community
 ## Key Capabilities
 - **Zero Temp Files**: Never stores raw unquantized shards on disk.
 - **Micro-WAL Crash Recovery**: Resumes interrupted streams with 0-byte retransmission by snapshotting 112-byte SHA-256 intermediate hash states.
-- **Cryptographic Commit Lock**: Output files start as `UNVF` magic header and atomically flip to `GGUF` only upon passing full official Git-LFS SHA-256 verification.
-- **Line Profiles**: `--line <fast|standard|slow|auto>` tunes chunk and batch sizes for fiber (>500 Mbps) down to flaky cellular networks.
+- **Cryptographic Commit Lock**: Output files start as `UNVF` magic header and atomically flip to `GGUF` only upon passing full Stream SHA-256 verification.
+- **Line Profiles**: `--line <fast|standard|slow|auto>` configures chunk and batch sizes (`auto` aliases `fast`).
 
 ## When to Use LLMZIP
 - When the user asks to download, quantize, or load Hugging Face models (Llama, Qwen, DeepSeek, Mistral) in disk-constrained environments (e.g., 256GB/512GB laptops, cloud spot instances).

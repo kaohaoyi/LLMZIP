@@ -194,4 +194,67 @@ C:\models\x.safetensors        → Failed to read source file ...
 | 5 | 12/06 | P0 全落地、75 測試全綠，但發布產物過時且與 checksums 矛盾 |
 | 6 | 12/07 | 4 提交 + tag；`e02d7df` 把 MCP 絕對路徑關掉（Y-1） |
 | 7 | 12/08 | 原始碼零變更；CI 結案 14 run 全滅，Z-1 反轉 `2f6712a` 為元凶 |
-| **8** | **12/17** | **`c21bf2a` 一次修掉全部 P0，CI 4 run 全 success，tag 與 Release 同版；僅餘 A-1 格式缺陷** |
+| **8** | **12/17 07:33** | **`c21bf2a` 一次修掉全部 P0，CI 4 run 全 success，tag 與 Release 同版；僅餘 A-1 格式缺陷** |
+| **9** | **12/17 14:35** | **`2176fb5` 修掉 A-1/A-3/A-9，Release 重建後 sums 3/3 OK；0.3.0 CE 可正式發布，僅餘 A-10 與既有 Low 級殘留** |
+
+---
+
+## 8. 補充審計（12/17 14:35，第九輪）
+
+> 本節為同日第二次審計，盤點 07:33 → 14:35 的變更並回訪上輪建議先修的 A-1 / A-3。不另建新報告，直接續寫本檔。
+
+### 8.1 變更盤點
+
+| 維度 | 07:33 | 14:35 |
+|---|---|---|
+| HEAD / `v0.3.0` tag | `c21bf2a` | **`2176fb5`**（10:23，8 檔 +633/-4），tag 同步、工作區乾淨 |
+| 提交 | — | `fix(ci,dist): enforce UTF-8 no-BOM LF checksums (A-1) and track test_sandbox_qa.ps1 (A-3)` |
+| CI | 4 run success | **再 +4 run 全 success**：`49958963523`/`49958963593`（push main）、`49958975892`/`49958976094`（push `v0.3.0`）；tag run 6 jobs 全綠 |
+| Release | `c21bf2a` 產物 | **12/17 02:25 重建**（`created_at 02:24:07Z`、`published_at 02:25:29Z`、`target_commitish=main`），20 個資產 |
+| `dist/SHA256SUMS.txt` | BOM + CRLF，首行 `c149652e…` | **無 BOM / CR=0 / LF**，首行 `95f3a006…`（10:23 重新打包） |
+
+### 8.2 A-1 回訪：✅ 真修（含 Release 端產物）
+
+- `release.yml:182` 與 `dist/package_release.ps1:27` 皆改為
+  `[System.IO.File]::WriteAllText(..., (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))`。
+- 本地：`xxd` 首 3 bytes 為 hex hash（無 `ef bb bf`）、`od -c` 行尾 `\n`；zip `95f3a006…`、exe `14958a62…`、dll `be7d408f…` 三行 hash 全部對得上，bundle/target/zip 內 exe 一致（exe/dll 仍為 12/13 建置，僅重新壓縮 zip）。
+- **Release 端實測**（tag push run 已重新上傳資產）：下載 3 個 windows-x64 資產到同目錄後
+  `sha256sum -c SHA256SUMS-windows-x64.txt` → **3/3 OK**；`od -c` 顯示行尾純 `\n`。
+- 方法更正：上輪以 `grep -c $'\r'` 判定 CR 數在 Git Bash（MSYS）有假陽性；本輪以 `od -c`／`xxd` 位元組與 `sha256sum -c` 實際結果為準。上輪 Release sums 確為 CRLF（當時 `sha256sum -c` 明確報 `$'\r'`），現已修復。
+- 數字更正：上輪報告寫「Release 21 個資產」，逐項清點實為 **20**，本輪亦 20，兩者一致。
+
+### 8.3 A-3 / A-9 回訪：✅ 真修
+
+`.gitignore` 移除 `test_sandbox_qa.ps1` 規則；367 行 QA 腳本、`dist/RELEASE_NOTES_v0.1.0.md`、`v0.2.0.md`、以及本審計報告全數進 tag（`git ls-tree -r HEAD` 已核）。`Parser::ParseFile` 回報 `PARSE_OK`，腳本參照的 `.\target\release\llmzip.exe` 存在 → Attestation 的「可重現驗證命令」現在第三方 clone 後可執行。
+
+### 8.4 🟡 A-10〔Low/Medium，新發現〕本地 `dist/SHA256SUMS.txt` 無單一工作目錄可一次全綠
+
+格式修好後暴露出原本被 BOM/CRLF 掩蓋的路徑問題：三行中 zip 在 `dist/`，而 `llmzip.exe` / `llmzip_ffi.dll` 在 `dist/bundle_v0.3.0/`。
+
+```
+cd dist                && sha256sum -c SHA256SUMS.txt  → zip OK；exe/dll FAILED open or read
+cd dist/bundle_v0.3.0  && sha256sum -c ../SHA256SUMS.txt → exe/dll OK；zip FAILED open or read
+```
+
+**修法**：`package_release.ps1` 把第 2/3 行輸出為相對 `distDir` 的路徑（`bundle_v0.3.0/llmzip.exe`、`bundle_v0.3.0/llmzip_ffi.dll`），或在文件中明確標註驗證工作目錄。Release 端的 per-platform sums 與資產同目錄，不受影響。
+
+### 8.5 其餘殘留（全數未動，維持既有分級）
+
+| 項 | 現況 |
+|---|---|
+| A-2 | 三套不同二進位：本地 `14958a62…`、Release 12/13 `80a5e4f8…`、Release 12/17 **`e04f8ccb…`**（每次 CI MSVC 重建皆異 → 非 bit-for-bit 可重現建置）。各自 sums 自洽，Attestation 仍缺「資產歸屬」說明。 |
+| A-4 | `docs/COMMUNITY_ROADMAP.md` 仍停留在 v0.1.1 舊稿、引用不存在的 `marketing/comment_watcher.py`。 |
+| A-5 | 20 個資產仍無任何 `.sig`（`GPG_PRIVATE_KEY` 未配置）。 |
+| A-6 | `validate_source_path` 仍接受 UNC / drive 前綴（僅讀檔，風險可控）。 |
+| A-7 | `package_release.ps1` 仍有 11 處硬編碼 `e:\Dev\AI\LLMZIP`；`release.yml` 非 tag push fallback `v0.3.0`。 |
+| A-8 | `python_wheels.yml` 仍有 2 個 `test_wheel: false`（aarch64 Linux / x86_64 macOS wheel 未功能驗證）。 |
+
+### 8.6 動態驗證（14:35）
+
+`cargo test --workspace` **EXIT=0 / 76 passed**｜`clippy -D warnings` 0 warning｜`fmt`／`cargo deny licenses`／`--locked` 全綠｜MCP 絕對路徑 smoke 到達 `fs::read`｜Release sums 3/3 OK｜QA 腳本 PARSE_OK。
+
+### 8.7 結論
+
+**A-1 與 A-3 已閉環，0.3.0 CE 可正式對外發布。** 這是八輪以來第一次同時具備：P0 全修、CI 完整成功（8 個 success run）、tag 與 Release 由同一 commit 觸發、checksums 在 Linux 可標準驗證、可重現 QA 腳本在版控內、76 測試與四項品質檢查全綠。
+
+剩餘唯一影響使用者操作流程的是 **A-10**，建議 0.3.1 修；A-2（歸屬說明）、A-5（GPG 簽章）屬可追溯性與供應鏈增強，A-4/A-6/A-7/A-8 為低優先維運項。

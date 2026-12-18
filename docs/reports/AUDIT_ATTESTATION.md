@@ -42,7 +42,7 @@ Get-FileHash target\release\llmzip.exe -Algorithm SHA256
 Get-FileHash target\release\llmzip_ffi.dll -Algorithm SHA256
 ```
 
-Publish `SHA256SUMS` with the release tag and verify install scripts against it. Detached `.sig` signatures are generated in CI only when `GPG_PRIVATE_KEY` is configured in GitHub repository secrets.
+Publish per-platform `SHA256SUMS-<platform>.txt` with the release tag and verify install scripts against it. Note: `dist/SHA256SUMS.txt` applies only to local developer bundles (`cd dist && sha256sum -c SHA256SUMS.txt`), whereas GitHub Release downloads must be verified against the matching `SHA256SUMS-<platform>.txt` asset (CI builds are not bit-for-bit identical to local builds). Detached `.sig` signatures are generated in CI only when `GPG_PRIVATE_KEY` is configured in GitHub repository secrets.
 
 ## Historical note
 

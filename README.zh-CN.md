@@ -8,12 +8,12 @@
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Tests](https://img.shields.io/badge/tests-76%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> **致 v0.1.0 用户重要提示**：v0.1.0 曾以 `q4_k_m` 产出的模型（受旧 Q6_K 布局影响）在 llama.cpp 上可能异常，需以 0.2.0 重新量化。
+> **致 v0.1.0 用户重要提示**：v0.1.0 曾以 `q4_k_m` 产出的模型（受旧 Q6_K 布局影响）在 llama.cpp 上可能异常，需以 v0.3.0+ 重新量化。
 
 ---
 
@@ -48,14 +48,14 @@ LLMZIP 仅通过 HTTP Range 请求读取各分片前 8 字节长度与 JSON 头�
               ▼
    ┌────────────────────────────────────────────────────────┐
    │ 预分配输出文件 (fallocate / SetEndOfFile)              │
-   │ 文件头状态: 'UNVF' ──(LFS SHA-256 全量校验无误)──► 'GGUF'│
+   │ 文件头状态: 'UNVF' ──(流式 SHA-256 校验完成)──► 'GGUF'│
    └────────────────────────────────────────────────────────┘
 ```
 
 - **0 暂存文件**：原始未压缩张量完全不写入本地磁盘。
 - **0-Byte 重传续传**：在 `< 4KB` Micro-WAL 中精确保存 FIPS 180-4 SHA-256 寄存器（`H[0..7]`、累计字节数、尾部缓冲）。网络断连使用 HTTP `206 Partial Content` 恢复，不重复下载 1 个字节。
-- **密码学提交锁（`UNVF` → `GGUF`）**：未完成或传输中断的文件标记为 `UNVF`。仅当所有分片完全通过 Git-LFS SHA-256 校验后，文件头才原子翻转为 `GGUF`，杜绝任何投毒、篡改或截断模型进入推理引擎。
-- **线路自适应流水线（`--line`）**：依据网络吞吐动态调节批处理块大小与 WAL 刷盘频率（`fast`、`standard`、`slow`）。
+- **密码学提交锁（`UNVF` → `GGUF`）**：未完成或传输中断的文件标记为 `UNVF`。仅当所有分片完全通过流式 SHA-256 校验后，文件头才原子翻转为 `GGUF`，杜绝任何投毒、篡改或截断模型进入推理引擎。
+- **可配置批处理流水线（`--line`）**：依据网络环境配置批处理块大小与 WAL 刷盘频率（`fast`、`standard`、`slow`；`auto` 对应 `fast`）。
 
 ---
 
@@ -72,7 +72,7 @@ LLMZIP 仅通过 HTTP Range 请求读取各分片前 8 字节长度与 JSON 头�
 | **中断续传开销** | 需重下整颗分片 (942 MiB) | **0 Bytes** (Micro-WAL 断点续传) | **不浪费多余流量** |
 | **模型完整性保证** | 转换完成后需手动比对 | **原子提交锁 (`UNVF` → `GGUF`)** | **残缺文件绝不流入推理环境** |
 
-*实测硬件环境：Intel Xeon E5-2690 v2 (10 核心 / 20 线程 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon SIMD。*
+*实测硬件环境：Intel Xeon E5-2690 v2 (10 核心 / 20 线程 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon 多线程并行。*
 
 ---
 

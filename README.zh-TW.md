@@ -8,12 +8,12 @@
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Tests](https://img.shields.io/badge/tests-76%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
 > [!IMPORTANT]
-> **致 v0.1.0 使用者重要提醒**：v0.1.0 曾以 `q4_k_m` 產出的模型（受舊 Q6_K 佈局影響）在 llama.cpp 上可能異常，需以 0.2.0 重新量化。
+> **致 v0.1.0 使用者重要提醒**：v0.1.0 曾以 `q4_k_m` 產出的模型（受舊 Q6_K 佈局影響）在 llama.cpp 上可能異常，需以 v0.3.0+ 重新量化。
 
 ---
 
@@ -48,14 +48,14 @@ LLMZIP 僅需藉由 HTTP Range 讀取各分片前 8 位元組長度與 JSON 標�
               ▼
    ┌────────────────────────────────────────────────────────┐
    │ 預配置輸出檔 (fallocate / SetEndOfFile)                │
-   │ 檔頭狀態: 'UNVF' ──(LFS SHA-256 全量校驗無誤)──► 'GGUF'  │
+   │ 檔頭狀態: 'UNVF' ──(串流 SHA-256 校驗完成)──► 'GGUF'  │
    └────────────────────────────────────────────────────────┘
 ```
 
 - **0 暫存檔**：原始未壓縮張量完全不寫入本地磁碟。
 - **0-Byte 重傳續傳**：在 `< 4KB` Micro-WAL 中精確儲存 FIPS 180-4 SHA-256 暫存器（`H[0..7]`、累計位元組計數、尾端緩衝）。斷線重連使用 HTTP `206 Partial Content` 繼續傳輸，不重複下載 1 位元組。
-- **密碼學提交鎖（`UNVF` → `GGUF`）**：未完成或傳輸中斷的檔案標記為 `UNVF`。僅當所有分片完全通過 Git-LFS SHA-256 校驗後，檔頭才原子翻轉為 `GGUF`，杜絕任何投毒、篡改或截斷模型進入推論系統。
-- **線路自適應流水線（`--line`）**：依據網路環境動態調整批次區塊大小與 WAL 落盤頻率（`fast`、`standard`、`slow`）。
+- **密碼學提交鎖（`UNVF` → `GGUF`）**：未完成或傳輸中斷的檔案標記為 `UNVF`。僅當所有分片完全通過串流 SHA-256 校驗後，檔頭才原子翻轉為 `GGUF`，杜絕任何投毒、篡改或截斷模型進入推論系統。
+- **可配置批次流水線（`--line`）**：依據網路環境設定批次區塊大小與 WAL 落盤頻率（`fast`、`standard`、`slow`；`auto` 對應 `fast`）。
 
 ---
 
@@ -72,7 +72,7 @@ LLMZIP 僅需藉由 HTTP Range 讀取各分片前 8 位元組長度與 JSON 標�
 | **中斷續傳開銷** | 需重抓整顆分片 (942 MiB) | **0 Bytes** (Micro-WAL 斷點續傳) | **不浪費多餘流量** |
 | **模型完整性保證** | 轉檔完成後需手動比對 | **原子提交鎖 (`UNVF` → `GGUF`)** | **殘缺檔案絕不流入推論環境** |
 
-*實測硬體環境：Intel Xeon E5-2690 v2 (10 核心 / 20 執行緒 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon SIMD。*
+*實測硬體環境：Intel Xeon E5-2690 v2 (10 核心 / 20 執行緒 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon 多執行緒並行。*
 
 ---
 

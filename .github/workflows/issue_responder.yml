@@ -26,20 +26,17 @@ jobs:
             let reply = '';
             let labelsToAdd = [];
             
-            if (fullText.includes('hardlink') || fullText.includes('symlink')) {
-              reply = `Hardlinks do not work across different filesystems/mounts, and identical models with different quants (e.g. Q4_K_M vs Q8_0) share 0 inode data. LLMZIP does semantic chunk deduplication on tensor blocks.\n\nCould you specify your environment and the exact target files?`;
+            if (fullText.includes('s3') || fullText.includes('cloud') || fullText.includes('r2') || fullText.includes('minio')) {
+              reply = `Thanks for reaching out! S3 / Cloudflare R2 / MinIO streaming direct-write (\`s3://\`) is supported in **v0.3.0-CE**.\n\nPlease share your OS, command line, and error output so we can help diagnose.`;
               labelsToAdd.push('question');
-            } else if (fullText.includes('s3') || fullText.includes('cloud') || fullText.includes('http')) {
-              reply = `Remote S3 / HTTP virtual mounting is currently scheduled for v0.2.0. v0.1.0 focuses on local NVMe deduplication and zero-copy mmap runtime.\n\nTracked in our roadmap.`;
-              labelsToAdd.push('enhancement');
-            } else if (fullText.includes('pip') || fullText.includes('python')) {
-              reply = `Python PyO3 bindings are planned for v0.1.1. In the meantime, you can interact with LLMZIP via the C ABI in \`include/llmzip.h\` or by calling \`llmzip-cli\` directly.`;
-              labelsToAdd.push('enhancement');
+            } else if (fullText.includes('pip') || fullText.includes('python') || fullText.includes('wheel')) {
+              reply = `Thanks for reaching out! Python bindings (\`llmzip-py\` via PyO3) are available in **v0.3.0-CE** (see \`crates/llmzip-py/\` and our release wheels).\n\nPlease share your Python version, OS/arch, and traceback so we can assist.`;
+              labelsToAdd.push('question');
             } else if (fullText.includes('crash') || fullText.includes('panic') || fullText.includes('error')) {
-              reply = `Acknowledged. To reproduce and isolate this:\n1. Your OS & architecture (e.g. Ubuntu 22.04 x64 / Windows ARM64)\n2. Exact command line executed\n3. Model format and size\n\nLooking into the stack trace.`;
+              reply = `Acknowledged. To reproduce and isolate this:\n1. Your OS & architecture (e.g. Ubuntu 22.04 x64 / Windows x64 / macOS ARM64)\n2. \`llmzip --version\` and exact command line executed\n3. Model format / shard count and error log\n\nLooking into the issue.`;
               labelsToAdd.push('bug');
             } else {
-              reply = `Thanks for reporting. Looking into the chunk index and runtime behavior for this case.\n\nPlease share your OS, hardware specs, and command arguments so we can reproduce accurately.`;
+              reply = `Thanks for reporting! See \`README.md\` and \`dist/RELEASE_NOTES_v0.3.0.md\` for current v0.3.0-CE capabilities and planned features.\n\nPlease share your OS, \`llmzip --version\`, and command arguments so we can reproduce accurately.`;
               labelsToAdd.push('triage');
             }
             

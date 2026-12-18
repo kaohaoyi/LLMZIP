@@ -8,7 +8,7 @@
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Tests](https://img.shields.io/badge/tests-76%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
@@ -23,7 +23,7 @@
 3. 量子化後の最終 `.gguf` 出力ファイル（**40 GB**）
 
 **必要なピークディスク容量は 180 GB〜320 GB。**  
-マシン性能やメモリが十分であっても、ストレージ容量制限によって処理が強制中断（`ENOSPC` ディスク枯渇エラー）されます。さらに、5 GBのシャードが99%で切断された場合、ストリーミング中のGit-LFS SHA-256検証が破綻するため、従来のツールでは最初から丸ごと再ダウンロードを余儀なくされていました。
+マシン性能やメモリが十分であっても、ストレージ容量制限によって処理が強制中断（`ENOSPC` ディスク枯渇エラー）されます。さらに、5 GBのシャードが99%で切断された場合、ストリーミング中のSHA-256検証が破綻するため、従来のツールでは最初から丸ごと再ダウンロードを余儀なくされていました。
 
 ## LLMZIPの解決策
 
@@ -39,20 +39,20 @@ LLMZIPは、HTTP Rangeリクエストを用いて各 `.safetensors` シャード
               │  生の重みバイトストリーム（ディスク書き込みなし）
               ▼
    ┌───────────────────────┐
-   │ Rayon 並列SIMD量子化  │ ──► マルチスレッド Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
+   │ Rayon 並列量子化      │ ──► マルチスレッド Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
    └───────────────────────┘
               │  量子化ブロック
               ▼
    ┌────────────────────────────────────────────────────────┐
    │ 事前確保された出力ファイル (fallocate / SetEndOfFile)  │
-   │ ヘッダー: 'UNVF' ──(LFS SHA-256検証完了)──► 'GGUF'     │
+   │ ヘッダー: 'UNVF' ──(Stream SHA-256検証完了)──► 'GGUF'  │
    └────────────────────────────────────────────────────────┘
 ```
 
 - **一時ファイルゼロ（0 Temp Files）**：未圧縮の巨大テンソルがローカルディスクに保存されることはありません。
 - **0バイト再ダウンロード復旧**：FIPS 180-4 SHA-256レジスタ（`H[0..7]`、バイトカウンタ、末尾バッファ）を `< 4KB` のMicro-WALに記録。ネットワークが切断されても、HTTP `206 Partial Content` により1バイトの無駄なく再開可能。
-- **暗号コミットロック（`UNVF` → `GGUF`）**：未完了のファイルはマジックヘッダー `UNVF` としてロック。すべてのシャードがGit-LFS SHA-256と完全に一致した場合のみ、アトミックに `GGUF` へ切り替わります。破損や改ざんされたモデルが推論ランタイムに渡るリスクを完全に遮断。
-- **回線適応型パイプライン（`--line`）**：ネットワーク帯域に応じて、チャンクサイズとWAL同期頻度を動的に調整（`fast`、`standard`、`slow`）。
+- **暗号コミットロック（`UNVF` → `GGUF`）**：未完了のファイルはマジックヘッダー `UNVF` としてロック。すべてのシャードがStream SHA-256検証を通過した場合のみ、アトミックに `GGUF` へ切り替わります。破損や改ざんされたモデルが推論ランタイムに渡るリスクを完全に遮断。
+- **設定可能バッチパイプライン（`--line`）**：ネットワーク環境に応じてチャンクサイズとWAL同期頻度を設定（`fast`、`standard`、`slow`；`auto` は `fast` のエイリアス）。
 
 ---
 
@@ -69,7 +69,7 @@ LLMZIPは、HTTP Rangeリクエストを用いて各 `.safetensors` シャード
 | **切断時の再DLコスト** | 全シャード再取得（942 MiB） | **0 Bytes**（Micro-WAL再開） | **通信帯域を浪費しない** |
 | **整合性保証** | 変換後の手動ハッシュ照合 | **暗号コミットロック (`UNVF` → `GGUF`)** | **不完全ファイルの混入ゼロ** |
 
-*実測環境：Intel Xeon E5-2690 v2 (10コア / 20スレッド @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon SIMD。*
+*実測環境：Intel Xeon E5-2690 v2 (10コア / 20スレッド @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon並列処理。*
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security fixes apply to `main` and the latest tagged release (`v0.1.0`+).
+Security fixes apply to `main` and the latest tagged release (`v0.3.0`+). Note: `v0.1.0` `q4_k_m` artifacts are unsupported and should be re-quantized with `v0.3.0`+.
 
 ## Reporting a Vulnerability
 

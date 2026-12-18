@@ -8,7 +8,7 @@
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL%203.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![Version](https://img.shields.io/badge/version-0.3.0--CE-green.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-67%20passed-brightgreen.svg)](crates/llmzip-core/tests)
+[![Tests](https://img.shields.io/badge/tests-76%20passed-brightgreen.svg)](crates/llmzip-core/tests)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
@@ -39,20 +39,20 @@ LLMZIP은 HTTP Range 요청을 통해 각 `.safetensors` 샤드의 앞부분 8�
               │  원본 가중치 바이트 스트림 (디스크 임시 파일 0)
               ▼
    ┌───────────────────────┐
-   │ Rayon SIMD 양자화기   │ ──► 멀티스레드 병렬 Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
+   │ Rayon 병렬 양자화기   │ ──► 멀티스레드 병렬 Q4_K_M, Q8_0, AWQ, NVFP4, MXFP4
    └───────────────────────┘
               │  양자화된 블록
               ▼
    ┌────────────────────────────────────────────────────────┐
    │ 사전 할당된 출력 파일 (fallocate / SetEndOfFile)        │
-   │ 헤더 상태: 'UNVF' ──(LFS SHA-256 전량 검증 통과)──► 'GGUF'│
+   │ 헤더 상태: 'UNVF' ──(Stream SHA-256 검증 통과)──► 'GGUF'│
    └────────────────────────────────────────────────────────┘
 ```
 
 - **임시 파일 0개 (Zero Temp Files)**: 압축 해제된 원본 텐서가 로컬 스토리지에 기록되지 않습니다.
 - **0바이트 재다운로드 재개**: FIPS 180-4 SHA-256 레지스터(`H[0..7]`, 누적 바이트 수, 후미 버퍼)를 `< 4KB` 크기의 Micro-WAL에 안전하게 기록합니다. 네트워크가 끊겨도 HTTP `206 Partial Content`로 중단된 지점부터 즉시 이어받습니다.
-- **암호학적 커밋 락 (`UNVF` → `GGUF`)**: 전송 중인 파일은 매직 헤더 `UNVF`로 잠겨 있습니다. 모든 샤드가 Git-LFS SHA-256과 정확히 일치할 때만 원자적으로 `GGUF`로 전환됩니다. 손상되거나 변조된 모델이 추론 런타임에 유입되는 위험을 근본적으로 차단합니다.
-- **네트워크 회선 적응형 파이프라인 (`--line`)**: 네트워크 속도에 따라 배치 청크 크기와 디스크 플러시 주기를 동적으로 조절합니다 (`fast`, `standard`, `slow`).
+- **암호학적 커밋 락 (`UNVF` → `GGUF`)**: 전송 중인 파일은 매직 헤더 `UNVF`로 잠겨 있습니다. 모든 샤드가 Stream SHA-256 검증을 통과할 때만 원자적으로 `GGUF`로 전환됩니다. 손상되거나 변조된 모델이 추론 런타임에 유입되는 위험을 근본적으로 차단합니다.
+- **설정 가능한 배치 파이프라인 (`--line`)**: 네트워크 환경에 따라 배치 청크 크기와 디스크 플러시 주기를 설정합니다 (`fast`, `standard`, `slow`; `auto`는 `fast` 별칭).
 
 ---
 
@@ -69,7 +69,7 @@ LLMZIP은 HTTP Range 요청을 통해 각 `.safetensors` 샤드의 앞부분 8�
 | **연결 끊김 복구 비용** | 전체 샤드 재다운로드 (942 MiB) | **0 Bytes** (Micro-WAL 이어받기) | **대역폭 낭비 방지** |
 | **무결성 보증** | 변환 후 수동 해시 검증 필요 | **암호학적 락 (`UNVF` → `GGUF`)** | **손상된 파일 유입 완전 차단** |
 
-*실측 하드웨어 환경: Intel Xeon E5-2690 v2 (10코어 / 20스레드 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon SIMD.*
+*실측 하드웨어 환경: Intel Xeon E5-2690 v2 (10코어 / 20스레드 @ 3.00GHz), 64GB RAM, Crucial P3 Plus 2TB NVMe SSD, Rayon 병렬 처리.*
 
 ---
 
