@@ -36,8 +36,8 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: kaohaoyi <kaohaoyi@users.noreply.github.com>
-Description: High-performance GGUF & Safetensors deduplication, semantic compression and zero-copy mmap runtime
- High-density chunk deduplication and instant runtime for local LLMs, resolving the double-space dilemma.
+Description: Zero-temp-file streaming LLM weight quantizer (SafeTensors to GGUF/AWQ)
+ Streaming quantization with UNVF->GGUF commit lock and Micro-WAL crash recovery, resolving the double-space dilemma.
 EOF
 
 dpkg-deb --build "$PKG_DIR" "llmzip_${VERSION}_${ARCH}.deb"

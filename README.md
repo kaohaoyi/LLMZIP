@@ -160,16 +160,16 @@ Re-running the same `quantize` command resumes instantly from the exact confirme
 
 ---
 
-## Line-Adaptive Optimization (`--line`)
+## Configurable Batch Pipeline (`--line`)
 
-Streaming speed depends on balancing CPU SIMD execution with network stream arrival:
+Streaming speed depends on balancing parallel CPU execution with network stream arrival:
 
 | Profile | Target Network | Chunk Buffer | WAL Flush Interval | Behavior |
 | :--- | :--- | :--- | :--- | :--- |
 | **`fast`** | Fiber / Gigabit / Local (>500 Mbps) | **1 MiB** | Batched (16 tensors) | Max throughput; minimizes sync pauses |
 | **`standard`** | Home Broadband (100–300 Mbps) | **256 KiB** | Balanced (4 tensors) | Default balanced mode |
 | **`slow`** | Mobile / Edge / Flaky (<50 Mbps) | **64 KiB** | Immediate (Every tensor) | Maximizes resume safety; throttles CPU |
-| **`auto`** | Dynamic detection | Same as `fast` | Same as `fast` | **Alias for `fast` in 0.3.0 CE; not bandwidth auto-tuned** |
+| **`auto`** | Default alias | Same as `fast` | Same as `fast` | **Alias for `fast` in 0.3.0 CE; not bandwidth auto-tuned** |
 
 ---
 
