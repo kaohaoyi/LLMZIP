@@ -140,6 +140,10 @@ pub fn validate_source_path(path: &Path) -> Result<PathBuf, SecurityError> {
         return Err(SecurityError::PathTraversalDetected);
     }
 
+    if raw.starts_with("\\\\") {
+        return Err(SecurityError::PathTraversalDetected);
+    }
+
     #[cfg(unix)]
     if raw.starts_with('\\') {
         return Err(SecurityError::PathTraversalDetected);

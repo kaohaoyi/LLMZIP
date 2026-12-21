@@ -44,6 +44,11 @@ jobs:
       - name: Run workspace tests
         run: cargo test --locked --workspace
 
+      - name: Docker build and smoke test
+        run: |
+          docker build -t llmzip:ci .
+          docker run --rm llmzip:ci --version
+
   build:
     name: Build & Package - ${{ matrix.target }}
     needs: [test]

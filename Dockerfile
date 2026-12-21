@@ -1,12 +1,11 @@
 # Stage 1: Build static / optimized binaries
-FROM rust:1.80-slim-bookworm AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /build
 
-# Install compilation dependencies
+# Install minimal compilation dependencies (rustls-tls needs no libssl-dev)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
-    libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy workspace sources
@@ -14,7 +13,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
 # Build release CLI binary
-RUN cargo build --release --bin llmzip
+RUN cargo build --release --locked --bin llmzip
 
 # Stage 2: Minimal runtime container
 FROM debian:bookworm-slim

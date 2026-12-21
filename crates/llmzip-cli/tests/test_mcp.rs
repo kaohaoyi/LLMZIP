@@ -65,6 +65,10 @@ fn source_absolute_paths_are_accepted() {
         validate_source_path(Path::new("../secret.safetensors")),
         Err(SecurityError::PathTraversalDetected)
     );
+    assert_eq!(
+        validate_source_path(Path::new(r"\\server\share\model.safetensors")),
+        Err(SecurityError::PathTraversalDetected)
+    );
 }
 
 #[test]
