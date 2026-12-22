@@ -27,3 +27,4 @@
 - Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` with `CARGO_INCREMENTAL=0`.
 - Regenerate release checksums; do not trust stale `AUDIT_ATTESTATION` hashes.
 - Review `docs/BUG_AUDIT_v0.3.0_CE.md`.
+- **Binary provenance**: Pre-built GitHub Release binaries (20 multi-platform assets) were built from commit `20b84a9` (verified via per-platform `SHA256SUMS-<platform>.txt`). Post-build source hardenings starting at `14271a5` (Windows UNC `\\` source path rejection, pinned `rust:1.98-slim-bookworm` Dockerfile, 5-platform native wheel CI tests, and doc alignments) are present in the `v0.3.0` tag / `main` source tree and local `dist/` Windows bundle, not in the pre-built `20b84a9` GitHub Release binaries.

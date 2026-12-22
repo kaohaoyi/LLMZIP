@@ -13,7 +13,7 @@ Single-context repo:
 
 ```
 /
-├── CONTEXT.md
+├── CONTEXT.md  (optional, local workspace only; gitignored)
 ├── docs/adr/
 │   └── 0001-zero-temp-file-streaming-quantization.md
 └── crates/
@@ -21,7 +21,7 @@ Single-context repo:
 
 ## Use the glossary's vocabulary
 
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
+When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md` (or `README.md` and `docs/adr/` if `CONTEXT.md` is absent in a public clone). Don't drift to synonyms the glossary explicitly avoids.
 
 ## Flag ADR conflicts
 
