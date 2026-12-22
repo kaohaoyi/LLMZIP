@@ -391,7 +391,7 @@ impl StreamingQuantizeEngine {
             self.wal.sync_to_file(&mut self.wal_file)?;
         }
 
-        // If we reached EOF of the current shard, verify its full cryptographic LFS SHA-256 [E03]!
+        // If we reached EOF of the current shard, verify its full cryptographic Stream SHA-256 [E03]!
         if abs_cursor == shard.total_file_size {
             let actual_hex = self.hasher.finalize_hex();
             if !shard.expected_sha256_hex.is_empty()

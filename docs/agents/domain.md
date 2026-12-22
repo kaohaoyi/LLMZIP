@@ -4,7 +4,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Before exploring, read these
 
-- **`CONTEXT.md`** at the repo root.
+- **`CONTEXT.md`** at the repo root (optional local workspace file; gitignored in public clones—fall back to `README.md` and `docs/adr/` if absent).
 - **`docs/adr/`** — read ADRs that touch the area you're about to work in.
 
 ## File structure

@@ -10,7 +10,7 @@
 
 ## Planned Milestones
 
-- [x] **v0.3.0-CE post-release hardening** (on `main`): Install script SHA-256 checksum verification, portable packaging script, multi-language doc sync, and `.deb` metadata alignment.
-- [ ] **v0.3.1**: Optional GPG release signing (`.sig` assets via `GPG_PRIVATE_KEY`) and cross-platform wheel runtime tests.
+- [x] **v0.3.0-CE post-release hardening** (on `main`): Install script SHA-256 checksum verification, portable packaging script, multi-language doc sync, `.deb` metadata alignment, Windows UNC path rejection, Docker CI build check, and 5-platform native wheel runtime tests.
+- [ ] **v0.3.1**: Optional GPG release signing (`.sig` assets via `GPG_PRIVATE_KEY`).
 - [ ] **v0.4.0**: Open server inference clusters (vLLM / SGLang IPC, TP=2/4/8) and decentralized P2P swarm distribution (`llmzip cluster` / `llmzip swarm`).
 - [ ] **v0.5.0**: Dynamic In-VRAM streaming execution (ADR-0002) with real GPU backend integration.
